@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:ohmscilloscope.ViewModels"
+             xmlns:conv="clr-namespace:ohmscilloscope.Converters"
+             x:Class="ohmscilloscope.Views.MainPage"
+             x:DataType="vm:OscilloscopeViewModel"
+             BackgroundColor="{StaticResource OscBg}">
+
+    <ContentPage.Resources>
+        <conv:BoolToChannelColorConverter x:Key="ChannelColorConv"/>
+    </ContentPage.Resources>
+
+    <Grid ColumnDefinitions="*,250" Padding="10">
+
+        <!-- Oscilloscope Display -->
+        <Border Grid.Column="0"
+                Margin="5"
+                BackgroundColor="{StaticResource OscDisplayBg}"
+                StrokeThickness="2"
+                Stroke="{StaticResource OscPanelStroke}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="5"/>
+            </Border.StrokeShape>
+            <GraphicsView x:Name="OscilloscopeDisplay"
+                          BackgroundColor="{StaticResource OscDisplayBg}"
+                          HeightRequest="600"/>
+        </Border>
+
+        <!-- Control Panel -->
+        <Border Grid.Column="1"
+                Margin="5"
+                BackgroundColor="{StaticResource OscPanelBg}"
+                StrokeThickness="2"
+                Stroke="{StaticResource OscPanelStroke}">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="5"/>
+            </Border.StrokeShape>
+
+            <ScrollView>
+                <VerticalStackLayout Padding="15" Spacing="10">
+
+                    <!-- Title -->
+                    <HorizontalStackLayout HorizontalOptions="Center" Spacing="0" Margin="0,0,0,10">
+                        <Image Source="ohm_o.png" HeightRequest="20" VerticalOptions="Center"/>
+                        <Label Text="SCILLOSCOPE"
+                               FontSize="18" FontAttributes="Bold"
+                               TextColor="{StaticResource Accent}"
+                               VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+
+                    <!-- Time/Div X -->
+                    <Label Text="Time/Div (X)" Style="{StaticResource OscSectionLabel}"/>
+                    <Slider Minimum="0.1" Maximum="5"
+                            Value="{Binding TimebaseX}"
+                            Style="{StaticResource OscSlider}"/>
+                    <Label Text="{Binding TimebaseXText}"
+                           Style="{StaticResource OscValueLabel}"/>
+
+                    <!-- Volt/Div Y -->
+                    <Label Text="Volt/Div (Y)" Style="{StaticResource OscSectionLabel}"
+                           Margin="0,15,0,0"/>
+                    <Slider Minimum="0.1" Maximum="5"
+                            Value="{Binding TimebaseY}"
+                            Style="{StaticResource OscSlider}"/>    
+                    <Label Text="{Binding TimebaseYText}"
+                           Style="{StaticResource OscValueLabel}"/>
+
+                    <!-- Trigger -->
+                    <Label Text="Trigger" Style="{StaticResource OscSectionLabel}"
+                           Margin="0,15,0,0"/>
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="10" RowSpacing="8">
+                        <Label Text="Channel:" Style="{StaticResource OscFieldLabel}"/>
+                        <Picker Grid.Column="1"
+                                Style="{StaticResource OscPicker}"
+                                ItemsSource="{Binding Channels}"
+                                ItemDisplayBinding="{Binding DisplayNumber}"
+                                SelectedIndex="{Binding TriggerChannel}"/>
+                        <Label Grid.Row="1" Text="Value:" Style="{StaticResource OscFieldLabel}"/>
+                        <Entry Grid.Row="1" Grid.Column="1"
+                               Text="{Binding TriggerValueText}"
+                               Keyboard="Numeric"
+                               Style="{StaticResource OscEntry}"/>
+                    </Grid>
+
+                    <!-- Coupling -->
+                    <Label Text="Coupling" Style="{StaticResource OscSectionLabel}"
+                           Margin="0,15,0,0"/>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+                        <Button Text="AC" Clicked="OnAcClicked"
+                                x:Name="AcBtn"
+                                Style="{StaticResource OscToggleButton}"/>
+                        <Button Grid.Column="1" Text="DC" Clicked="OnDcClicked"
+                                x:Name="DcBtn"
+                                Style="{StaticResource OscToggleButtonActive}"/>
+                    </Grid>
+
+                    <!-- Channels -->
+                    <Label Text="Channels" Style="{StaticResource OscSectionLabel}"
+                           Margin="0,15,0,0"/>
+                    <Border Style="{StaticResource OscChannelGroupBorder}">
+                        <HorizontalStackLayout Spacing="8"
+                                               BindableLayout.ItemsSource="{Binding Channels}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ChannelInfo">
+                                    <Border StrokeThickness="2"
+                                            WidthRequest="40" HeightRequest="40"
+                                            Padding="0"
+                                            BackgroundColor="{Binding DisplayColor}"
+                                            Stroke="{Binding DisplayColor}">
+                                        <Border.StrokeShape>
+                                            <RoundRectangle CornerRadius="8"/>
+                                        </Border.StrokeShape>
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnChannelToggled"/>
+                                        </Border.GestureRecognizers>
+                                        <Label Text="{Binding DisplayNumber}"
+                                               FontSize="16" FontAttributes="Bold"
+                                               HorizontalOptions="Center"
+                                               VerticalOptions="Center"
+                                               TextColor="Black"/>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </HorizontalStackLayout>
+                    </Border>
+
+                    <!-- Demo -->
+                    <Button Text="Load Demo Data"
+                            Clicked="OnLoadDemoClicked"
+                            Style="{StaticResource OscActionButton}"
+                            Margin="0,20,0,0"/>
+
+                </VerticalStackLayout>
+            </ScrollView>
+        </Border>
+    </Grid>
+
+</ContentPage>

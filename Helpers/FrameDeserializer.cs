@@ -1,11 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.IO;
 
 namespace ohmscilloscope.Helpers
 {
@@ -28,18 +22,25 @@ namespace ohmscilloscope.Helpers
             ?? throw new InvalidOperationException("Failed to deserialize frame JSON.");
 
         /// <summary>
-        /// Loads the embedded dummy data from the assembly resources.
+        /// Saves Frame to a JSON file for debugging purposes. 
         /// </summary>
-        public static ReceivedFrame LoadEmbeddedDummy()
+        public static async Task SaveFrame(string receivedFrame)
         {
-            var assembly = typeof(ReceivedFrame).Assembly;
-            const string resourceName = "ohmscilloscope.DummyData.ReceivedFrame.json";
+            const string fileName = "ReceivedFrame.json";
 
-            using var stream = assembly.GetManifestResourceStream(resourceName)
-                ?? throw new FileNotFoundException($"Embedded resource '{resourceName}' not found.");
-            using var reader = new StreamReader(stream);
+            // Get app data directory (platform-specific)
+            string appDataPath = FileSystem.AppDataDirectory;
+            string resultsFolder = Path.Combine(appDataPath, "results");
 
-            return FromJson(reader.ReadToEnd());
+            // Create results directory if it doesn't exist
+            if (!Directory.Exists(resultsFolder))
+            {
+                Directory.CreateDirectory(resultsFolder);
+            }
+
+            // Write to file
+            string filePath = Path.Combine(resultsFolder, fileName);
+            await File.WriteAllTextAsync(filePath, receivedFrame);
         }
     }
 }

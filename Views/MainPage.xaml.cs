@@ -27,8 +27,6 @@ public partial class MainPage : ContentPage
 
         _vm.DisplayInvalidated += () =>
             MainThread.BeginInvokeOnMainThread(() => OscilloscopeDisplay.Invalidate());
-
-        _vm.LoadDemoData();
     }
 
     // Interaction logic moved to the ViewModel (commands & bindable properties).

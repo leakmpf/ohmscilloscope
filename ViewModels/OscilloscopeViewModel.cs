@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
-using System.ComponentModel;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using ohmscilloscope.Helpers;
 using ohmscilloscope.Models;
 
@@ -10,12 +12,12 @@ namespace ohmscilloscope.ViewModels;
 /// Owns the three model concerns and exposes bindable properties.
 /// Raises <see cref="DisplayInvalidated"/> whenever the GraphicsView needs a redraw.
 /// </summary>
-public class OscilloscopeViewModel : INotifyPropertyChanged
+public partial class OscilloscopeViewModel : ObservableObject
 {
     public const int ChannelCount = 4;
 
     private static readonly string[] ChannelColorKeys =
-        Enumerable.Range(0, ChannelCount).Select(i => $"OscChannel{i}").ToArray();
+        Enumerable.Range(0, ChannelCount).Select(channelIndex => $"OscChannel{channelIndex}").ToArray();
 
     // Models
     public ChannelData Data { get; } = new(ChannelCount);
@@ -25,66 +27,92 @@ public class OscilloscopeViewModel : INotifyPropertyChanged
     // UI collections
     public ObservableCollection<ChannelInfo> Channels { get; } = [];
 
+    // Commands
+    public ICommand ToggleChannelCommand { get; }
+    public ICommand SetCouplingCommand { get; }
+    public ICommand LoadDemoCommand { get; }
+
     // Bindable properties
-    private float _timebaseX = 1f;
-    public float TimebaseX
-    {
-        get => _timebaseX;
-        set { _timebaseX = value; Display.TimebaseX = value; OnPropertyChanged(nameof(TimebaseX)); OnPropertyChanged(nameof(TimebaseXText)); Invalidate(); }
-    }
+    [ObservableProperty]
+    private float timebaseX = 1f;
+
     public string TimebaseXText => $"{TimebaseX:F1}x";
 
-    private float _timebaseY = 1f;
-    public float TimebaseY
-    {
-        get => _timebaseY;
-        set { _timebaseY = value; Display.TimebaseY = value; OnPropertyChanged(nameof(TimebaseY)); OnPropertyChanged(nameof(TimebaseYText)); Invalidate(); }
-    }
-    public string TimebaseYText => $"{TimebaseY:F1}x";
+    [ObservableProperty]
+    private float voltageScale = 1f;
 
-    private int _triggerChannel;
-    public int TriggerChannel
-    {
-        get => _triggerChannel;
-        set { _triggerChannel = value; Device.TriggerChannel = value; OnPropertyChanged(nameof(TriggerChannel)); Invalidate(); }
-    }
+    public string VoltageScaleText => $"{VoltageScale:F1}x";
 
-    private string _triggerValueText = "0";
-    public string TriggerValueText
-    {
-        get => _triggerValueText;
-        set
-        {
-            _triggerValueText = value;
-            if (float.TryParse(value, out float v))
-            {
-                Device.TriggerValue = v;
-                Invalidate();
-            }
-            OnPropertyChanged(nameof(TriggerValueText));
-        }
-    }
+    [ObservableProperty]
+    private int triggerChannel;
 
-    private CouplingMode _coupling = CouplingMode.DC;
-    public CouplingMode Coupling
-    {
-        get => _coupling;
-        set { _coupling = value; Device.Coupling = value; OnPropertyChanged(nameof(Coupling)); Invalidate(); }
-    }
+    [ObservableProperty]
+    private string triggerLevelText = "0";
+
+    [ObservableProperty]
+    private CouplingMode coupling = CouplingMode.DC;
+
+    // Helper properties for button backgrounds so view can bind to them
+    public Color AcButtonBackground => Coupling == CouplingMode.AC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    public Color DcButtonBackground => Coupling == CouplingMode.DC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
     // Events 
 
     /// <summary>Raised when the display needs a redraw.</summary>
     public event Action? DisplayInvalidated;
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-
     // Constructor
 
     public OscilloscopeViewModel()
     {
-        for (int i = 0; i < ChannelCount; i++)
-            Channels.Add(new ChannelInfo(i, AppRes.Color(ChannelColorKeys[i])));
+        for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
+            Channels.Add(new ChannelInfo(channelIndex, AppRes.Color(ChannelColorKeys[channelIndex])));
+
+        // Commands
+        ToggleChannelCommand = new RelayCommand<ChannelInfo>(channel => { if (channel is not null) ToggleChannel(channel); });
+        SetCouplingCommand = new RelayCommand<string>(couplingModeString =>
+        {
+            if (Enum.TryParse<CouplingMode>(couplingModeString ?? "DC", true, out var couplingMode))
+                Coupling = couplingMode;
+        });
+        LoadDemoCommand = new RelayCommand(() => LoadDemoData());
+
+        // Subscribe to property changes
+        PropertyChanged += (sender, eventArgs) =>
+        {
+            if (eventArgs.PropertyName == nameof(TimebaseX))
+            {
+                Display.TimebaseX = TimebaseX;
+                OnPropertyChanged(nameof(TimebaseXText));
+                Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(VoltageScale))
+            {
+                Display.TimebaseY = VoltageScale;
+                OnPropertyChanged(nameof(VoltageScaleText));
+                Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(TriggerChannel))
+            {
+                Device.TriggerChannel = TriggerChannel;
+                Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(TriggerLevelText))
+            {
+                if (float.TryParse(TriggerLevelText, out float triggerValue))
+                {
+                    Device.TriggerValue = triggerValue;
+                    Invalidate();
+                }
+            }
+            else if (eventArgs.PropertyName == nameof(Coupling))
+            {
+                Device.Coupling = Coupling;
+                OnPropertyChanged(nameof(AcButtonBackground));
+                OnPropertyChanged(nameof(DcButtonBackground));
+                Invalidate();
+            }
+        };
     }
 
     // Public API
@@ -94,8 +122,8 @@ public class OscilloscopeViewModel : INotifyPropertyChanged
     /// </summary>
     public void LoadFrame(params float[][] channelData)
     {
-        for (int i = 0; i < Math.Min(channelData.Length, ChannelCount); i++)
-            Data[i] = channelData[i];
+        for (int channelIndex = 0; channelIndex < Math.Min(channelData.Length, ChannelCount); channelIndex++)
+            Data[channelIndex] = channelData[channelIndex];
 
         Invalidate();
     }
@@ -120,7 +148,4 @@ public class OscilloscopeViewModel : INotifyPropertyChanged
     // Private helpers
 
     private void Invalidate() => DisplayInvalidated?.Invoke();
-
-    private void OnPropertyChanged(string name) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

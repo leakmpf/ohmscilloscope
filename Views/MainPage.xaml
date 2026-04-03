@@ -4,6 +4,7 @@
              xmlns:vm="clr-namespace:ohmscilloscope.ViewModels"
              xmlns:conv="clr-namespace:ohmscilloscope.Converters"
              x:Class="ohmscilloscope.Views.MainPage"
+             x:Name="Root"
              x:DataType="vm:OscilloscopeViewModel"
              BackgroundColor="{StaticResource OscBg}">
 
@@ -61,9 +62,9 @@
                     <Label Text="Volt/Div (Y)" Style="{StaticResource OscSectionLabel}"
                            Margin="0,15,0,0"/>
                     <Slider Minimum="0.1" Maximum="5"
-                            Value="{Binding TimebaseY}"
+                            Value="{Binding VoltageScale}"
                             Style="{StaticResource OscSlider}"/>    
-                    <Label Text="{Binding TimebaseYText}"
+                    <Label Text="{Binding VoltageScaleText}"
                            Style="{StaticResource OscValueLabel}"/>
 
                     <!-- Trigger -->
@@ -79,7 +80,7 @@
                                 SelectedIndex="{Binding TriggerChannel}"/>
                         <Label Grid.Row="1" Text="Value:" Style="{StaticResource OscFieldLabel}"/>
                         <Entry Grid.Row="1" Grid.Column="1"
-                               Text="{Binding TriggerValueText}"
+                               Text="{Binding TriggerLevelText}"
                                Keyboard="Numeric"
                                Style="{StaticResource OscEntry}"/>
                     </Grid>
@@ -88,12 +89,16 @@
                     <Label Text="Coupling" Style="{StaticResource OscSectionLabel}"
                            Margin="0,15,0,0"/>
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
-                        <Button Text="AC" Clicked="OnAcClicked"
-                                x:Name="AcBtn"
+                        <Button Text="AC"
+                                Command="{Binding SetCouplingCommand}"
+                                CommandParameter="AC"
+                                BackgroundColor="{Binding AcButtonBackground}"
                                 Style="{StaticResource OscToggleButton}"/>
-                        <Button Grid.Column="1" Text="DC" Clicked="OnDcClicked"
-                                x:Name="DcBtn"
-                                Style="{StaticResource OscToggleButtonActive}"/>
+                        <Button Grid.Column="1" Text="DC"
+                                Command="{Binding SetCouplingCommand}"
+                                CommandParameter="DC"
+                                BackgroundColor="{Binding DcButtonBackground}"
+                                Style="{StaticResource OscToggleButton}"/>
                     </Grid>
 
                     <!-- Channels -->
@@ -106,20 +111,36 @@
                                 <DataTemplate x:DataType="vm:ChannelInfo">
                                     <Border StrokeThickness="2"
                                             WidthRequest="40" HeightRequest="40"
-                                            Padding="0"
-                                            BackgroundColor="{Binding DisplayColor}"
-                                            Stroke="{Binding DisplayColor}">
+                                            Padding="0">
+                                        <Border.BackgroundColor>
+                                            <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="bg">
+                                                <Binding Path="IsVisible"/>
+                                                <Binding Path="DisplayColor"/>
+                                            </MultiBinding>
+                                        </Border.BackgroundColor>
+                                        <Border.Stroke>
+                                            <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                <Binding Path="IsVisible"/>
+                                                <Binding Path="DisplayColor"/>
+                                            </MultiBinding>
+                                        </Border.Stroke>
                                         <Border.StrokeShape>
                                             <RoundRectangle CornerRadius="8"/>
                                         </Border.StrokeShape>
                                         <Border.GestureRecognizers>
-                                            <TapGestureRecognizer Tapped="OnChannelToggled"/>
+                                            <TapGestureRecognizer Command="{Binding Source={x:Reference Root}, Path=BindingContext.ToggleChannelCommand}" CommandParameter="{Binding .}"/>
                                         </Border.GestureRecognizers>
                                         <Label Text="{Binding DisplayNumber}"
                                                FontSize="16" FontAttributes="Bold"
                                                HorizontalOptions="Center"
-                                               VerticalOptions="Center"
-                                               TextColor="Black"/>
+                                               VerticalOptions="Center">
+                                            <Label.TextColor>
+                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="text">
+                                                    <Binding Path="IsVisible"/>
+                                                    <Binding Path="DisplayColor"/>
+                                                </MultiBinding>
+                                            </Label.TextColor>
+                                        </Label>
                                     </Border>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
@@ -128,7 +149,7 @@
 
                     <!-- Demo -->
                     <Button Text="Load Demo Data"
-                            Clicked="OnLoadDemoClicked"
+                            Command="{Binding LoadDemoCommand}"
                             Style="{StaticResource OscActionButton}"
                             Margin="0,20,0,0"/>
 

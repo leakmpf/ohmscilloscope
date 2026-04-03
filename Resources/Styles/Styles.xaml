@@ -381,30 +381,7 @@
             </VisualStateGroupList>
         </Setter>
     </Style>
-  
-    <!--
-    <Style TargetType="TitleBar">
-        <Setter Property="MinimumHeightRequest" Value="32"/>
-        <Setter Property="VisualStateManager.VisualStateGroups">
-            <VisualStateGroupList>
-                <VisualStateGroup x:Name="TitleActiveStates">
-                    <VisualState x:Name="TitleBarTitleActive">
-                        <VisualState.Setters>
-                            <Setter Property="BackgroundColor" Value="Transparent" />
-                            <Setter Property="ForegroundColor" Value="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                    <VisualState x:Name="TitleBarTitleInactive">
-                        <VisualState.Setters>
-                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Black}}" />
-                            <Setter Property="ForegroundColor" Value="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray500}}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                </VisualStateGroup>
-            </VisualStateGroupList>
-        </Setter>
-    </Style>
-    -->
+ 
 
     <Style TargetType="Page" ApplyToDerivedTypes="True">
         <Setter Property="Padding" Value="0"/>
@@ -460,16 +437,8 @@
         <Setter Property="MaximumTrackColor" Value="{StaticResource OscSliderTrackOff}" />
     </Style>
 
-    <!-- Default (inactive) toggle button -->
+    <!-- Toggle button (AC/DC) - BackgroundColor bound to ViewModel -->
     <Style x:Key="OscToggleButton" TargetType="Button">
-        <Setter Property="BackgroundColor" Value="{StaticResource OscControlBg}" />
-        <Setter Property="TextColor" Value="{StaticResource White}" />
-        <Setter Property="FontAttributes" Value="Bold" />
-    </Style>
-
-    <!-- Active toggle button -->
-    <Style x:Key="OscToggleButtonActive" TargetType="Button">
-        <Setter Property="BackgroundColor" Value="{StaticResource Accent}" />
         <Setter Property="TextColor" Value="{StaticResource White}" />
         <Setter Property="FontAttributes" Value="Bold" />
     </Style>

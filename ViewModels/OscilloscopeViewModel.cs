@@ -15,7 +15,7 @@ namespace ohmscilloscope.ViewModels;
 /// </summary>
 public partial class OscilloscopeViewModel : ObservableObject
 {
-    public const int ChannelCount = 4;
+    public const int ChannelCount = 2;
 
     private static readonly string[] ChannelColorKeys =
         Enumerable.Range(0, ChannelCount).Select(channelIndex => $"OscChannel{channelIndex}").ToArray();
@@ -56,16 +56,10 @@ public partial class OscilloscopeViewModel : ObservableObject
     private CouplingMode coupling = CouplingMode.DC;
 
     [ObservableProperty]
-    private string oscilloscopeIpAddress = "192.168.1.100";
+    private int oscilloscopePort = 12345;
 
     [ObservableProperty]
-    private int oscilloscopePort = 5000;
-
-    [ObservableProperty]
-    private bool isConnected;
-
-    [ObservableProperty]
-    private string connectionStatus = "Disconnected";
+    private bool isDataLive;
 
     // Helper properties for button backgrounds so view can bind to them
     public Color AcButtonBackground => Coupling == CouplingMode.AC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
@@ -75,7 +69,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     /// <summary>Raised when the display needs a redraw.</summary>
     public event Action? DisplayInvalidated;
 
-    private OscilloscopeTcpService? _tcpService;
+    private OscilloscopeUdpService? _udpService;
 
     [ObservableProperty]
     private bool _isSettingsVisible;
@@ -93,13 +87,12 @@ public partial class OscilloscopeViewModel : ObservableObject
             if (Enum.TryParse<CouplingMode>(couplingModeString ?? "DC", true, out var couplingMode))
                 Coupling = couplingMode;
         });
-        ConnectCommand = new RelayCommand(async () => await ConnectAsync());
-        DisconnectCommand = new RelayCommand(async () => await DisconnectAsync());
+        ConnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
+        DisconnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
         ToggleSettingsCommand = new RelayCommand(ToggleSettings);
 
         // Load saved preferences
-        OscilloscopeIpAddress = Preferences.Get("oscilloscope_ip", "192.168.1.100");
-        OscilloscopePort = Preferences.Get("oscilloscope_port", 5000);
+        OscilloscopePort = Preferences.Get("oscilloscope_port", 12345);
 
         // Subscribe to property changes
         PropertyChanged += (sender, eventArgs) =>
@@ -142,78 +135,94 @@ public partial class OscilloscopeViewModel : ObservableObject
     // Public API
 
     /// <summary>
-    /// Initiates a TCP connection to the oscilloscope device.
+    /// Toggles the connection to the oscilloscope device.
+    /// If disconnected, attempts to connect. If connected, disconnects.
     /// </summary>
-    public async Task ConnectAsync()
+    public async Task ToggleConnectionAsync()
+    {
+        if (IsDataLive)
+        {
+            await DisconnectAsync();
+        }
+        else
+        {
+            await ConnectAsync();
+        }
+    }
+
+    /// <summary>
+    /// Initiates a UDP connection to the oscilloscope device.
+    /// </summary>
+    private async Task ConnectAsync()
     {
         try
         {
-            ConnectionStatus = "Connecting...";
-            await ConnectToOscilloscopeInternalAsync(OscilloscopeIpAddress, OscilloscopePort);
-            IsConnected = true;
-            ConnectionStatus = $"Connected to {OscilloscopeIpAddress}:{OscilloscopePort}";
+            await ConnectToOscilloscopeInternalAsync(OscilloscopePort);
+            IsDataLive = false;
 
             // Save to preferences for next launch
-            Preferences.Set("oscilloscope_ip", OscilloscopeIpAddress);
             Preferences.Set("oscilloscope_port", OscilloscopePort);
         }
         catch (Exception exception)
         {
-            IsConnected = false;
-            ConnectionStatus = $"Connection failed: {exception.Message}";
-            System.Diagnostics.Debug.WriteLine($"Connection error: {exception}");
+            await ErrorLogger.LogErrorAsync($"Connection failed: {exception.Message}", exception);
+            IsDataLive = false;
         }
     }
 
     /// <summary>
     /// Disconnects from the oscilloscope device.
     /// </summary>
-    public async Task DisconnectAsync()
+    private async Task DisconnectAsync()
     {
         try
         {
-            if (_tcpService != null)
+            if (_udpService != null)
             {
-                await _tcpService.DisconnectAsync();
-                _tcpService = null;
+                _udpService.Stop();
+                _udpService.Dispose();
+                _udpService = null;
             }
-            IsConnected = false;
-            ConnectionStatus = "Disconnected";
+            IsDataLive = false;
         }
         catch (Exception exception)
         {
-            ConnectionStatus = $"Disconnect error: {exception.Message}";
-            System.Diagnostics.Debug.WriteLine($"Disconnect error: {exception}");
+            await ErrorLogger.LogErrorAsync($"Disconnect error: {exception.Message}", exception);
         }
     }
 
     /// <summary>
-    /// Internal: Initiates TCP connection with event subscriptions.
+    /// Internal: Initiates UDP connection with event subscriptions.
     /// </summary>
-    private async Task ConnectToOscilloscopeInternalAsync(string ipAddress, int port)
+    private async Task ConnectToOscilloscopeInternalAsync(int port)
     {
         try
         {
-            _tcpService = new OscilloscopeTcpService();
+            _udpService = new OscilloscopeUdpService();
 
             // Subscribe to frame events
-            _tcpService.FrameReceived += frame => MainThread.BeginInvokeOnMainThread(() =>
+            _udpService.FrameReceived += frame => MainThread.BeginInvokeOnMainThread(() =>
             {
                 LoadFrame(frame);
             });
 
-            _tcpService.ConnectionError += errorMessage => MainThread.BeginInvokeOnMainThread(() =>
+            // Subscribe to data live status changes
+            _udpService.DataLiveStatusChanged += isLive => MainThread.BeginInvokeOnMainThread(() =>
             {
-                ConnectionStatus = $"TCP Error: {errorMessage}";
-                IsConnected = false;
-                System.Diagnostics.Debug.WriteLine($"TCP Error: {errorMessage}");
+                IsDataLive = isLive;
             });
 
-            await _tcpService.ConnectAsync(ipAddress, port);
+            _udpService.ConnectionError += errorMessage => MainThread.BeginInvokeOnMainThread(async () =>
+            {
+                await ErrorLogger.LogErrorAsync(errorMessage);
+                IsDataLive = false;
+            });
+
+            _udpService.Start(port);
         }
         catch (Exception exception)
         {
-            System.Diagnostics.Debug.WriteLine($"Failed to connect: {exception.Message}");
+            await ErrorLogger.LogErrorAsync($"Failed to connect: {exception.Message}", exception);
             throw;
         }
     }

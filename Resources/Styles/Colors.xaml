@@ -28,6 +28,8 @@
 
     <!-- Oscilloscope theme colors -->
     <Color x:Key="Accent">#d40000</Color>
+    <Color x:Key="Success">#00cc44</Color>
+    <Color x:Key="Danger">#ff3030</Color>
     <Color x:Key="OscBg">#1a1a1a</Color>
     <Color x:Key="OscDisplayBg">#0a0a0a</Color>
     <Color x:Key="OscPanelBg">#2a2a2a</Color>

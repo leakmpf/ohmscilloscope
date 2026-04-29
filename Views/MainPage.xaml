@@ -10,23 +10,28 @@
 
     <ContentPage.Resources>
         <conv:BoolToChannelColorConverter x:Key="ChannelColorConv"/>
+        <conv:BoolToColorConverter x:Key="BoolToColorConverter"/>
+        <conv:InvertedBoolConverter x:Key="InvertedBoolConverter"/>
     </ContentPage.Resources>
 
     <Grid ColumnDefinitions="*,250" Padding="10">
 
         <!-- Oscilloscope Display -->
-        <Border Grid.Column="0"
-                Margin="5"
-                BackgroundColor="{StaticResource OscDisplayBg}"
-                StrokeThickness="2"
-                Stroke="{StaticResource OscPanelStroke}">
-            <Border.StrokeShape>
-                <RoundRectangle CornerRadius="5"/>
-            </Border.StrokeShape>
-            <GraphicsView x:Name="OscilloscopeDisplay"
-                          BackgroundColor="{StaticResource OscDisplayBg}"
-                          HeightRequest="600"/>
-        </Border>
+        <Grid Grid.Column="0" RowDefinitions="*,Auto">
+            <Border Margin="5"
+                    BackgroundColor="{Binding IsDataLive, Converter={StaticResource BoolToColorConverter}}"
+                    StrokeThickness="2"
+                    Stroke="{StaticResource OscPanelStroke}">
+
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="5"/>
+                </Border.StrokeShape>
+                <GraphicsView x:Name="OscilloscopeDisplay"
+                              BackgroundColor="{StaticResource OscDisplayBg}"
+                              HeightRequest="600"/>
+            
+            </Border>
+        </Grid>
 
         <!-- Control Panel -->
         <Border Grid.Column="1"
@@ -40,63 +45,6 @@
 
             <ScrollView>
                 <VerticalStackLayout Padding="15" Spacing="10">
-
-                    <!-- Settings Button (Top) -->
-                    <HorizontalStackLayout HorizontalOptions="End" Margin="0,0,0,5">
-                        <Button Text="⚙️" 
-                                Command="{Binding ToggleSettingsCommand}"
-                                BackgroundColor="{StaticResource OscControlBg}"
-                                TextColor="{StaticResource White}"
-                                FontSize="18"
-                                CornerRadius="8"
-                                Padding="8"
-                                WidthRequest="40"
-                                HeightRequest="40"/>
-                    </HorizontalStackLayout>
-
-                    <!-- Connection Settings (Collapsible) -->
-                    
-                    <VerticalStackLayout IsVisible="{Binding IsSettingsVisible}" Spacing="8">
-                        <Label Text="Connection Settings" Style="{StaticResource OscSectionLabel}"/>
-                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
-                            <!-- IP Address -->
-                            <Label Text="IP:" Style="{StaticResource OscFieldLabel}"/>
-                            <Entry Grid.Column="1"
-                                   Text="{Binding OscilloscopeIpAddress}"
-                                   Placeholder="192.168.1.100"
-                                   IsEnabled="{Binding IsConnected, Converter={StaticResource InvertedBoolConverter}}"
-                                   Style="{StaticResource OscEntry}"/>
-                            <!-- Port -->
-                            <Label Grid.Row="1" Text="Port:" Style="{StaticResource OscFieldLabel}"/>
-                            <Entry Grid.Row="1" Grid.Column="1"
-                                   Text="{Binding OscilloscopePort}"
-                                   Keyboard="Numeric"
-                                   Placeholder="5000"
-                                   IsEnabled="{Binding IsConnected, Converter={StaticResource InvertedBoolConverter}}"
-                                   Style="{StaticResource OscEntry}"/>
-                            <!-- Status -->
-                            <Label Grid.Row="2" Text="Status:" Style="{StaticResource OscFieldLabel}"/>
-                            <Label Grid.Row="2" Grid.Column="1"
-                                   Text="{Binding ConnectionStatus}"
-                                   FontSize="12"
-                                   TextColor="{Binding IsConnected, StringFormat='Connected to {0}'}"
-                                   VerticalOptions="Center"/>
-                        </Grid>
-
-                        <!-- Connect/Disconnect Buttons -->
-                        <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
-                            <Button Text="Connect"
-                                    Command="{Binding ConnectCommand}"
-                                    IsEnabled="{Binding IsConnected, Converter={StaticResource InvertedBoolConverter}}"
-                                    Style="{StaticResource OscToggleButton}"/>
-                            <Button Grid.Column="1" Text="Disconnect"
-                                    Command="{Binding DisconnectCommand}"
-                                    IsEnabled="{Binding IsConnected}"
-                                    Style="{StaticResource OscToggleButton}"/>
-                        </Grid>
-
-                        <BoxView HeightRequest="1" BackgroundColor="{StaticResource OscPanelStroke}" Margin="0,5"/>
-                    </VerticalStackLayout>
 
                     <!-- Title -->
                     <HorizontalStackLayout HorizontalOptions="Center" Spacing="0" Margin="0,10,0,10">
@@ -203,6 +151,30 @@
                             </BindableLayout.ItemTemplate>
                         </HorizontalStackLayout>
                     </Border>
+
+                    <!-- Connection Settings -->
+                    <Label Text="Connection Settings" Style="{StaticResource OscSectionLabel}" Margin="0,15,0,0"/>
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto" ColumnSpacing="8" RowSpacing="8">
+                            <!-- Port -->
+                            <Label Text="Port:" Style="{StaticResource OscFieldLabel}"/>
+                            <Entry Grid.Column="1"
+                                   Text="{Binding OscilloscopePort}"
+                                   Keyboard="Numeric"
+                                   Placeholder="12345"
+                                   IsEnabled="{Binding IsDataLive, Converter={StaticResource InvertedBoolConverter}}"
+                                   Style="{StaticResource OscEntry}"/>
+                        </Grid>
+                        <!-- Connect Button -->
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+                        <Button Text="Connect"
+                                        Command="{Binding ConnectCommand}"
+                                        IsEnabled="{Binding IsDataLive, Converter={StaticResource InvertedBoolConverter}}"
+                                        Style="{StaticResource OscToggleButton}"/>
+
+                    </Grid>
+
+                    <BoxView HeightRequest="1" BackgroundColor="{StaticResource OscPanelStroke}" Margin="0,5"/>
+
 
                 </VerticalStackLayout>
             </ScrollView>

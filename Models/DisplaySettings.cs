@@ -9,10 +9,13 @@ public class DisplaySettings
     public float TimebaseX { get; set; } = 1f;
     public float TimebaseY { get; set; } = 1f;
     public bool[] ChannelVisible { get; }
+    public float[] ChannelOffset { get; }
 
     public DisplaySettings(int channelCount)
     {
         ChannelVisible = new bool[channelCount];
+        ChannelOffset = new float[channelCount];
         Array.Fill(ChannelVisible, true);
+        Array.Fill(ChannelOffset, 0f);
     }
 }

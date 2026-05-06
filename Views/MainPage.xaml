@@ -106,14 +106,15 @@
                                 Style="{StaticResource OscToggleButton}"/>
                     </Grid>
 
-                    <!-- Channels -->
+                    <!-- Channel options -->
                     <Label Text="Channels" Style="{StaticResource OscSectionLabel}"
                            Margin="0,15,0,0"/>
                     <Border Style="{StaticResource OscChannelGroupBorder}">
-                        <HorizontalStackLayout Spacing="8"
-                                               BindableLayout.ItemsSource="{Binding Channels}">
+                        <!-- Channel Buttons -->
+                        <VerticalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding Channels}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ChannelInfo">
+                                    <Grid ColumnDefinitions="50,*" ColumnSpacing="8" Padding="0,5" HeightRequest="50">
                                     <Border StrokeThickness="2"
                                             WidthRequest="40" HeightRequest="40"
                                             Padding="0">
@@ -147,9 +148,30 @@
                                             </Label.TextColor>
                                         </Label>
                                     </Border>
+
+                                        <Slider Grid.Column="1"
+                                                    Minimum="-3"
+                                                    Maximum="3"
+                                                    Value="{Binding PositionOffset, Mode=TwoWay}"
+                                                    VerticalOptions="Center"
+                                                    Style="{StaticResource OscSlider}">
+                                            <Slider.ThumbColor>
+                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                    <Binding Path="IsVisible"/>
+                                                    <Binding Path="DisplayColor"/>
+                                                </MultiBinding>
+                                            </Slider.ThumbColor>
+                                            <Slider.MinimumTrackColor>
+                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                    <Binding Path="IsVisible"/>
+                                                    <Binding Path="DisplayColor"/>
+                                                </MultiBinding>
+                                            </Slider.MinimumTrackColor>
+                                        </Slider>
+                                    </Grid>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
-                        </HorizontalStackLayout>
+                        </VerticalStackLayout>
                     </Border>
 
                     <!-- Connection Settings -->

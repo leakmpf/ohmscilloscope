@@ -25,7 +25,7 @@ public class OscilloscopeDrawable(
         for (int i = 0; i < data.ChannelCount; i++)
         {
             if (display.ChannelVisible[i] && data[i].Length > 0)
-                DrawChannel(canvas, dirtyRect, data[i], AppRes.Color(channelColorKeys[i]));
+                DrawChannel(canvas, dirtyRect, data[i], AppRes.Color(channelColorKeys[i]), i);
         }
     }
 
@@ -72,7 +72,7 @@ public class OscilloscopeDrawable(
             HorizontalAlignment.Center, VerticalAlignment.Center);
     }
 
-    private void DrawChannel(ICanvas canvas, RectF rect, float[] samples, Color color)
+    private void DrawChannel(ICanvas canvas, RectF rect, float[] samples, Color color, int channelIndex)
     {
         float[] displayData = ApplyCoupling(samples);
 
@@ -84,6 +84,7 @@ public class OscilloscopeDrawable(
 
         var path = new PathF();
         float centerY = rect.Top + rect.Height / 2;
+        float channelOffset = display.ChannelOffset[channelIndex] * rect.Height / 6;
 
         int visibleSamples = (int)(samples.Length / display.TimebaseX);
         int startIndex = Math.Clamp(triggerOffset - visibleSamples / 2, 0,
@@ -94,7 +95,7 @@ public class OscilloscopeDrawable(
         {
             float t = (float)(i - startIndex) / (endIndex - startIndex);
             float x = rect.Left + t * rect.Width;
-            float y = centerY - (displayData[i] * display.TimebaseY * rect.Height / 6);
+            float y = centerY - (displayData[i] * display.TimebaseY * rect.Height / 6) - channelOffset;
             y = Math.Clamp(y, rect.Top, rect.Bottom);
 
             if (i == startIndex)

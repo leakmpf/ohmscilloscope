@@ -80,6 +80,24 @@ public partial class OscilloscopeViewModel : ObservableObject
         for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
             Channels.Add(new ChannelInfo(channelIndex, AppRes.Color(ChannelColorKeys[channelIndex])));
 
+        // Subscribe to channel property changes (visibility and offset)
+        foreach (var channel in Channels)
+        {
+            channel.PropertyChanged += (sender, args) =>
+            {
+                if (args.PropertyName == nameof(ChannelInfo.IsVisible))
+                {
+                    Display.ChannelVisible[channel.Index] = channel.IsVisible;
+                    Invalidate();
+                }
+                else if (args.PropertyName == nameof(ChannelInfo.PositionOffset))
+                {
+                    Display.ChannelOffset[channel.Index] = channel.PositionOffset;
+                    Invalidate();
+                }
+            };
+        }
+
         // Commands
         ToggleChannelCommand = new RelayCommand<ChannelInfo>(channel => { if (channel is not null) ToggleChannel(channel); });
         SetCouplingCommand = new RelayCommand<string>(couplingModeString =>

@@ -33,7 +33,6 @@ public partial class OscilloscopeViewModel : ObservableObject
     public ICommand SetCouplingCommand { get; }
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
-    public ICommand ToggleSettingsCommand { get; }
 
     // Bindable properties
     [ObservableProperty]
@@ -61,6 +60,10 @@ public partial class OscilloscopeViewModel : ObservableObject
     [ObservableProperty]
     private bool isDataLive;
 
+    [ObservableProperty]
+
+    private bool _isAutoConnecting = false;
+
     // Helper properties for button backgrounds so view can bind to them
     public Color AcButtonBackground => Coupling == CouplingMode.AC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color DcButtonBackground => Coupling == CouplingMode.DC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
@@ -71,8 +74,6 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     private OscilloscopeUdpService? _udpService;
 
-    [ObservableProperty]
-    private bool _isSettingsVisible;
 
     // Constructor
     public OscilloscopeViewModel()
@@ -107,7 +108,6 @@ public partial class OscilloscopeViewModel : ObservableObject
         });
         ConnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
         DisconnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
-        ToggleSettingsCommand = new RelayCommand(ToggleSettings);
 
         // Load saved preferences
         OscilloscopePort = Preferences.Get("oscilloscope_port", 12345);
@@ -147,10 +147,42 @@ public partial class OscilloscopeViewModel : ObservableObject
                 OnPropertyChanged(nameof(DcButtonBackground));
                 Invalidate();
             }
+            else if (eventArgs.PropertyName == nameof(OscilloscopePort))
+            {
+                // Auto-connect when port changes
+                _ = AutoConnectAsync();
+            }
         };
     }
 
     // Public API
+
+    /// <summary>
+    /// Auto-connects when port changes. Prevents multiple simultaneous connection attempts.
+    /// </summary>
+    private async Task AutoConnectAsync()
+    {
+        if (_isAutoConnecting)
+            return;
+
+        _isAutoConnecting = true;
+
+        try
+        {
+            // Disconnect first if already connected
+            if (IsDataLive)
+                await DisconnectAsync();
+
+            await ConnectAsync();
+        }
+        catch (Exception ex)
+        {
+        }
+        finally
+        {
+            _isAutoConnecting = false;
+        }
+    }
 
     /// <summary>
     /// Toggles the connection to the oscilloscope device.
@@ -271,9 +303,4 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     private void Invalidate() => DisplayInvalidated?.Invoke();
 
-    private void ToggleSettings()
-    {
-        _isSettingsVisible = !_isSettingsVisible;
-        base.OnPropertyChanged(nameof(IsSettingsVisible));
-    }
 }

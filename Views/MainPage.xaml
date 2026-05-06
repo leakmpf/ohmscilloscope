@@ -19,16 +19,16 @@
         <!-- Oscilloscope Display -->
         <Grid Grid.Column="0" RowDefinitions="*,Auto">
             <Border Margin="5"
-                    BackgroundColor="{Binding IsDataLive, Converter={StaticResource BoolToColorConverter}}"
-                    StrokeThickness="2"
-                    Stroke="{StaticResource OscPanelStroke}">
+                    Stroke="{Binding IsDataLive, Converter={StaticResource BoolToColorConverter}}"
+                    StrokeThickness="5"
+                    BackgroundColor="{StaticResource OscPanelBg}">
 
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="5"/>
                 </Border.StrokeShape>
                 <GraphicsView x:Name="OscilloscopeDisplay"
                               BackgroundColor="{StaticResource OscDisplayBg}"
-                              HeightRequest="600"/>
+                              />
             
             </Border>
         </Grid>
@@ -37,7 +37,7 @@
         <Border Grid.Column="1"
                 Margin="5"
                 BackgroundColor="{StaticResource OscPanelBg}"
-                StrokeThickness="2"
+                StrokeThickness="5"
                 Stroke="{StaticResource OscPanelStroke}">
             <Border.StrokeShape>
                 <RoundRectangle CornerRadius="5"/>
@@ -115,39 +115,39 @@
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ChannelInfo">
                                     <Grid ColumnDefinitions="50,*" ColumnSpacing="8" Padding="0,5" HeightRequest="50">
-                                    <Border StrokeThickness="2"
-                                            WidthRequest="40" HeightRequest="40"
-                                            Padding="0">
-                                        <Border.BackgroundColor>
-                                            <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="bg">
-                                                <Binding Path="IsVisible"/>
-                                                <Binding Path="DisplayColor"/>
-                                            </MultiBinding>
-                                        </Border.BackgroundColor>
-                                        <Border.Stroke>
-                                            <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
-                                                <Binding Path="IsVisible"/>
-                                                <Binding Path="DisplayColor"/>
-                                            </MultiBinding>
-                                        </Border.Stroke>
-                                        <Border.StrokeShape>
-                                            <RoundRectangle CornerRadius="8"/>
-                                        </Border.StrokeShape>
-                                        <Border.GestureRecognizers>
-                                            <TapGestureRecognizer Command="{Binding Source={x:Reference Root}, Path=BindingContext.ToggleChannelCommand}" CommandParameter="{Binding .}"/>
-                                        </Border.GestureRecognizers>
-                                        <Label Text="{Binding DisplayNumber}"
-                                               FontSize="16" FontAttributes="Bold"
-                                               HorizontalOptions="Center"
-                                               VerticalOptions="Center">
-                                            <Label.TextColor>
-                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="text">
+                                        <Border StrokeThickness="2"
+                                                    WidthRequest="40" HeightRequest="40"
+                                                    Padding="0">
+                                            <Border.BackgroundColor>
+                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="bg">
                                                     <Binding Path="IsVisible"/>
                                                     <Binding Path="DisplayColor"/>
                                                 </MultiBinding>
-                                            </Label.TextColor>
-                                        </Label>
-                                    </Border>
+                                            </Border.BackgroundColor>
+                                            <Border.Stroke>
+                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                    <Binding Path="IsVisible"/>
+                                                    <Binding Path="DisplayColor"/>
+                                                </MultiBinding>
+                                            </Border.Stroke>
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="8"/>
+                                            </Border.StrokeShape>
+                                            <Border.GestureRecognizers>
+                                                <TapGestureRecognizer Command="{Binding Source={x:Reference Root}, Path=BindingContext.ToggleChannelCommand}" CommandParameter="{Binding .}"/>
+                                            </Border.GestureRecognizers>
+                                            <Label Text="{Binding DisplayNumber}"
+                                                       FontSize="16" FontAttributes="Bold"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center">
+                                                <Label.TextColor>
+                                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="text">
+                                                        <Binding Path="IsVisible"/>
+                                                        <Binding Path="DisplayColor"/>
+                                                    </MultiBinding>
+                                                </Label.TextColor>
+                                            </Label>
+                                        </Border>
 
                                         <Slider Grid.Column="1"
                                                     Minimum="-3"
@@ -176,26 +176,15 @@
 
                     <!-- Connection Settings -->
                     <Label Text="Connection Settings" Style="{StaticResource OscSectionLabel}" Margin="0,15,0,0"/>
-                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto" ColumnSpacing="8" RowSpacing="8">
-                            <!-- Port -->
-                            <Label Text="Port:" Style="{StaticResource OscFieldLabel}"/>
-                            <Entry Grid.Column="1"
-                                   Text="{Binding OscilloscopePort}"
-                                   Keyboard="Numeric"
-                                   Placeholder="12345"
-                                   IsEnabled="{Binding IsDataLive, Converter={StaticResource InvertedBoolConverter}}"
-                                   Style="{StaticResource OscEntry}"/>
-                        </Grid>
-                        <!-- Connect Button -->
-                        <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
-                        <Button Text="Connect"
-                                        Command="{Binding ConnectCommand}"
-                                        IsEnabled="{Binding IsDataLive, Converter={StaticResource InvertedBoolConverter}}"
-                                        Style="{StaticResource OscToggleButton}"/>
-
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto" ColumnSpacing="8" RowSpacing="8">
+                        <!-- Port -->
+                        <Label Text="Port:" Style="{StaticResource OscFieldLabel}"/>
+                        <Entry Grid.Column="1"
+                               Text="{Binding OscilloscopePort}"
+                               Keyboard="Numeric"
+                               Placeholder="12345"
+                               Style="{StaticResource OscEntry}"/>
                     </Grid>
-
-                    <BoxView HeightRequest="1" BackgroundColor="{StaticResource OscPanelStroke}" Margin="0,5"/>
 
 
                 </VerticalStackLayout>

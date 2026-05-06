@@ -14,9 +14,9 @@ namespace ohmscilloscope.Converters
         {
             if (value is bool isLive)
             {
-                return isLive ? AppRes.Color("Success") : AppRes.Color("Danger");
+                return isLive ? AppRes.Color("OscPanelStroke") : AppRes.Color("Accent");
             }
-            return AppRes.Color("Danger");
+            return AppRes.Color("Accent");
         }
 
         public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo? culture)

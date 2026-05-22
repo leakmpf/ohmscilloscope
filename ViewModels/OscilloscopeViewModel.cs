@@ -33,6 +33,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     public ICommand SetCouplingCommand { get; }
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
+    public ICommand CycleTriggerChannelCommand { get; }
 
     // Bindable properties
     [ObservableProperty]
@@ -49,7 +50,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     private int triggerChannel;
 
     [ObservableProperty]
-    private string triggerLevelText = "0";
+    private float triggerLevel;
 
     [ObservableProperty]
     private CouplingMode coupling = CouplingMode.DC;
@@ -64,15 +65,45 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     private bool _isAutoConnecting = false;
 
+    public string TriggerLevelText
+    {
+        get => TriggerLevel.ToString("F2");
+        set
+        {
+            if (float.TryParse(value, out var parsed))
+                TriggerLevel = parsed;
+        }
+    }
+    public ChannelInfo SelectedTriggerChannel
+    {
+        get
+        {
+            if (Channels.Count == 0)
+                throw new InvalidOperationException("No channels available.");
+
+            int safeIndex = Math.Clamp(TriggerChannel, 0, Channels.Count - 1);
+
+            return Channels[safeIndex];
+        }
+    }
+
     // Helper properties for button backgrounds so view can bind to them
     public Color AcButtonBackground => Coupling == CouplingMode.AC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color DcButtonBackground => Coupling == CouplingMode.DC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+
+    // Trigger engine properties
+    [ObservableProperty]
+    private bool isTriggered;
+
+    [ObservableProperty]
+    private int framesSinceLastTrigger;
 
     // Events 
     /// <summary>Raised when the display needs a redraw.</summary>
     public event Action? DisplayInvalidated;
 
     private OscilloscopeUdpService? _udpService;
+    private TriggerEngine? _triggerEngine;
 
 
     // Constructor
@@ -80,6 +111,8 @@ public partial class OscilloscopeViewModel : ObservableObject
     {
         for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
             Channels.Add(new ChannelInfo(channelIndex, AppRes.Color(ChannelColorKeys[channelIndex])));
+
+        TriggerChannel = 0;
 
         // Subscribe to channel property changes (visibility and offset)
         foreach (var channel in Channels)
@@ -108,7 +141,7 @@ public partial class OscilloscopeViewModel : ObservableObject
         });
         ConnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
         DisconnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
-
+        CycleTriggerChannelCommand =new RelayCommand(CycleTriggerChannel);
         // Load saved preferences
         OscilloscopePort = Preferences.Get("oscilloscope_port", 12345);
 
@@ -130,15 +163,27 @@ public partial class OscilloscopeViewModel : ObservableObject
             else if (eventArgs.PropertyName == nameof(TriggerChannel))
             {
                 Device.TriggerChannel = TriggerChannel;
+
+                OnPropertyChanged(nameof(SelectedTriggerChannel));
+
+                if (_triggerEngine != null)
+                    _triggerEngine.Reset();
+
+                IsTriggered = false;
+
                 Invalidate();
             }
-            else if (eventArgs.PropertyName == nameof(TriggerLevelText))
+            else if (eventArgs.PropertyName == nameof(TriggerLevel))
             {
-                if (float.TryParse(TriggerLevelText, out float triggerValue))
-                {
-                    Device.TriggerValue = triggerValue;
-                    Invalidate();
-                }
+                Device.TriggerValue = TriggerLevel;
+
+                OnPropertyChanged(nameof(TriggerLevelText));
+
+                if (_triggerEngine != null)
+                    _triggerEngine.Reset();
+
+                IsTriggered = false;
+                Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(Coupling))
             {
@@ -227,13 +272,22 @@ public partial class OscilloscopeViewModel : ObservableObject
     {
         try
         {
+            if (_triggerEngine != null)
+            {
+                _triggerEngine.Reset();
+                _triggerEngine = null;
+            }
+
             if (_udpService != null)
             {
                 _udpService.Stop();
                 _udpService.Dispose();
                 _udpService = null;
             }
+
             IsDataLive = false;
+            IsTriggered = false;
+            FramesSinceLastTrigger = 0;
         }
         catch (Exception exception)
         {
@@ -248,24 +302,48 @@ public partial class OscilloscopeViewModel : ObservableObject
     {
         try
         {
+            // Initialize trigger engine
+            _triggerEngine = new TriggerEngine();
+            _triggerEngine.TriggeredFrameReady += frame => MainThread.BeginInvokeOnMainThread(() =>
+            {
+                IsTriggered = _triggerEngine.IsTriggered;
+                FramesSinceLastTrigger = _triggerEngine.FramesSinceLastTrigger;
+                LoadFrame(frame);
+            });
+
             _udpService = new OscilloscopeUdpService();
 
-            // Subscribe to frame events
+            // Subscribe to frame events - feed them to trigger engine
             _udpService.FrameReceived += frame => MainThread.BeginInvokeOnMainThread(() =>
             {
-                LoadFrame(frame);
+                if (_triggerEngine != null)
+                {
+                    _triggerEngine.ProcessFrame(frame, Device);
+                }
             });
 
             // Subscribe to data live status changes
             _udpService.DataLiveStatusChanged += isLive => MainThread.BeginInvokeOnMainThread(() =>
             {
                 IsDataLive = isLive;
+
+                // Reset trigger engine when data is not live
+                if (!isLive && _triggerEngine != null)
+                {
+                    _triggerEngine.Reset();
+                    IsTriggered = false;
+                    FramesSinceLastTrigger = 0;
+                }
             });
 
             _udpService.ConnectionError += errorMessage => MainThread.BeginInvokeOnMainThread(async () =>
             {
                 await ErrorLogger.LogErrorAsync(errorMessage);
                 IsDataLive = false;
+                if (_triggerEngine != null)
+                {
+                    _triggerEngine.Reset();
+                }
             });
 
             _udpService.Start(port);
@@ -303,4 +381,13 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     private void Invalidate() => DisplayInvalidated?.Invoke();
 
+    private void CycleTriggerChannel()
+    {
+        if (Channels.Count == 0)
+            return;
+
+        TriggerChannel = (TriggerChannel + 1) % Channels.Count;
+
+        OnPropertyChanged(nameof(SelectedTriggerChannel));
+    }
 }

@@ -75,20 +75,78 @@
                     <!-- Trigger -->
                     <Label Text="Trigger" Style="{StaticResource OscSectionLabel}"
                            Margin="0,15,0,0"/>
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto"
-                          ColumnSpacing="10" RowSpacing="8">
-                        <Label Text="Channel:" Style="{StaticResource OscFieldLabel}"/>
-                        <Picker Grid.Column="1"
-                                Style="{StaticResource OscPicker}"
-                                ItemsSource="{Binding Channels}"
-                                ItemDisplayBinding="{Binding DisplayNumber}"
-                                SelectedIndex="{Binding TriggerChannel}"/>
-                        <Label Grid.Row="1" Text="Value:" Style="{StaticResource OscFieldLabel}"/>
-                        <Entry Grid.Row="1" Grid.Column="1"
-                               Text="{Binding TriggerLevelText}"
-                               Keyboard="Numeric"
-                               Style="{StaticResource OscEntry}"/>
-                    </Grid>
+
+                    <Border Style="{StaticResource OscChannelGroupBorder}">
+                        <Grid ColumnDefinitions="50,*" ColumnSpacing="8"
+                              Padding="0,5"
+                              HeightRequest="50">
+
+                            <!-- Trigger Channel Button -->
+                            <Border StrokeThickness="2"
+                                    WidthRequest="40"
+                                    HeightRequest="40"
+                                    Padding="0">
+                                <!-- Dynamic Background -->
+                                <Border.BackgroundColor>
+                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="bg">
+                                        <Binding Path="SelectedTriggerChannel.IsVisible"/>
+                                        <Binding Path="SelectedTriggerChannel.DisplayColor"/>
+                                    </MultiBinding>
+                                </Border.BackgroundColor>
+                                <!-- Dynamic Border -->
+                                <Border.Stroke>
+                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                        <Binding Path="SelectedTriggerChannel.IsVisible"/>
+                                        <Binding Path="SelectedTriggerChannel.DisplayColor"/>
+                                    </MultiBinding>
+                                </Border.Stroke>
+                                <Border.StrokeShape>
+                                    <RoundRectangle CornerRadius="8"/>
+                                </Border.StrokeShape>
+                                <!-- Tap to cycle trigger channel -->
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding CycleTriggerChannelCommand}" />
+                                </Border.GestureRecognizers>
+                                <!-- Channel Number -->
+                                <Label Text="{Binding SelectedTriggerChannel.DisplayNumber}"
+                                       FontSize="16"
+                                       FontAttributes="Bold"
+                                       HorizontalOptions="Center"
+                                       VerticalOptions="Center">
+                                    <Label.TextColor>
+                                        <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="text">
+                                            <Binding Path="SelectedTriggerChannel.IsVisible"/>
+                                            <Binding Path="SelectedTriggerChannel.DisplayColor"/>
+                                        </MultiBinding>
+                                    </Label.TextColor>
+                                </Label>
+                            </Border>
+
+                            <!-- Trigger Level Slider -->
+                            <Slider Grid.Column="1"
+                                    Minimum="-3"
+                                    Maximum="3"
+                                    Value="{Binding TriggerLevel, Mode=TwoWay}"
+                                    VerticalOptions="Center"
+                                    Style="{StaticResource OscSlider}">
+
+                                <Slider.ThumbColor>
+                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                        <Binding Path="SelectedTriggerChannel.IsVisible"/>
+                                        <Binding Path="SelectedTriggerChannel.DisplayColor"/>
+                                    </MultiBinding>
+                                </Slider.ThumbColor>
+
+                                <Slider.MinimumTrackColor>
+                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                        <Binding Path="SelectedTriggerChannel.IsVisible"/>
+                                        <Binding Path="SelectedTriggerChannel.DisplayColor"/>
+                                    </MultiBinding>
+                                </Slider.MinimumTrackColor>
+
+                            </Slider>
+                        </Grid>
+                    </Border>
 
                     <!-- Coupling -->
                     <Label Text="Coupling" Style="{StaticResource OscSectionLabel}"

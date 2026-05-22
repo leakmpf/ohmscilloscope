@@ -76,9 +76,6 @@ public class OscilloscopeDrawable(
     {
         float[] displayData = ApplyCoupling(samples);
 
-        int triggerIdx = Math.Clamp(device.TriggerChannel, 0, data.ChannelCount - 1);
-        int triggerOffset = FindTriggerOffset(data[triggerIdx]);
-
         canvas.StrokeColor = color;
         canvas.StrokeSize = 2;
 
@@ -86,14 +83,12 @@ public class OscilloscopeDrawable(
         float centerY = rect.Top + rect.Height / 2;
         float channelOffset = display.ChannelOffset[channelIndex] * rect.Height / 6;
 
-        int visibleSamples = (int)(samples.Length / display.TimebaseX);
-        int startIndex = Math.Clamp(triggerOffset - visibleSamples / 2, 0,
-            Math.Max(0, displayData.Length - visibleSamples));
-        int endIndex = Math.Min(startIndex + visibleSamples, displayData.Length);
+        int visibleSamples = Math.Min((int)(samples.Length / display.TimebaseX), displayData.Length);
+        int startIndex = Math.Max(0, displayData.Length - visibleSamples);
 
-        for (int i = startIndex; i < endIndex; i++)
+        for (int i = startIndex; i < displayData.Length; i++)
         {
-            float t = (float)(i - startIndex) / (endIndex - startIndex);
+            float t = (float)(i - startIndex) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
             float x = rect.Left + t * rect.Width;
             float y = centerY - (displayData[i] * display.TimebaseY * rect.Height / 6) - channelOffset;
             y = Math.Clamp(y, rect.Top, rect.Bottom);
@@ -122,21 +117,5 @@ public class OscilloscopeDrawable(
             acData[i] = samples[i] - mean;
 
         return acData;
-    }
-
-    private int FindTriggerOffset(float[] samples)
-    {
-        if (samples.Length < 2)
-            return 0;
-
-        float[] triggerData = ApplyCoupling(samples);
-
-        for (int i = 1; i < triggerData.Length; i++)
-        {
-            if (triggerData[i - 1] <= device.TriggerValue && triggerData[i] > device.TriggerValue)
-                return i;
-        }
-
-        return 0;
     }
 }

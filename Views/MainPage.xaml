@@ -10,8 +10,8 @@
 
     <ContentPage.Resources>
         <conv:BoolToChannelColorConverter x:Key="ChannelColorConv"/>
-        <conv:BoolToColorConverter x:Key="BoolToColorConverter"/>
         <conv:InvertedBoolConverter x:Key="InvertedBoolConverter"/>
+        <conv:TriggerStateColorConverter x:Key="TriggerStateColorConverter"/>
     </ContentPage.Resources>
 
     <Grid ColumnDefinitions="*,250" Padding="10">
@@ -19,17 +19,20 @@
         <!-- Oscilloscope Display -->
         <Grid Grid.Column="0" RowDefinitions="*,Auto">
             <Border Margin="5"
-                    Stroke="{Binding IsDataLive, Converter={StaticResource BoolToColorConverter}}"
                     StrokeThickness="5"
                     BackgroundColor="{StaticResource OscPanelBg}">
-
+                <Border.Stroke>
+                    <MultiBinding Converter="{StaticResource TriggerStateColorConverter}">
+                        <Binding Path="IsDataLive"/>
+                        <Binding Path="IsTriggered"/>
+                    </MultiBinding>
+                </Border.Stroke>
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="5"/>
                 </Border.StrokeShape>
                 <GraphicsView x:Name="OscilloscopeDisplay"
                               BackgroundColor="{StaticResource OscDisplayBg}"
                               />
-            
             </Border>
         </Grid>
 

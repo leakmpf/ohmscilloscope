@@ -9,4 +9,5 @@ public class DeviceSettings
     public int TriggerChannel { get; set; }
     public float TriggerValue { get; set; }
     public CouplingMode Coupling { get; set; } = CouplingMode.DC;
+    public TriggerEdgeMode TriggerEdgeMode { get; set; } = TriggerEdgeMode.Rising;
 }

@@ -5,21 +5,18 @@ namespace ohmscilloscope.Services;
 
 /// <summary>
 /// Software trigger engine for oscilloscope display synchronization.
-/// Implements rising-edge detection on a selected channel to synchronize frame display,
-/// mimicking real oscilloscope behavior where the display is triggered when the signal
-/// crosses the trigger level with an upward slope.
-/// 
-/// When a rising edge is detected, a new frame is emitted starting from the trigger point.
-/// The frame contains the trigger point and all subsequent samples within the frame.
+/// Uses strategy pattern to support different trigger edge modes (rising, falling, etc.).
+/// When an edge matching the selected mode is detected, a new frame is emitted starting from the edge point.
 /// </summary>
 public class TriggerEngine
 {
     private float[] _previousSampleBuffer = [];
     private bool _isTriggered;
     private int _framesSinceLastTrigger;
+    private ITriggerDetector _currentDetector;
 
     /// <summary>
-    /// Event raised when a rising edge is detected and a new frame should be displayed.
+    /// Event raised when an edge matching the trigger mode is detected and a new frame should be displayed.
     /// The emitted frame starts from the trigger point.
     /// </summary>
     public event Action<ReceivedFrame>? TriggeredFrameReady;
@@ -39,18 +36,22 @@ public class TriggerEngine
     {
         _isTriggered = false;
         _framesSinceLastTrigger = 0;
+        _currentDetector = new RisingEdgeDetector(); // Default to rising edge
     }
 
     /// <summary>
-    /// Processes an incoming frame and evaluates trigger conditions.
-    /// When a rising edge is detected, emits a frame that starts at the trigger point.
-    /// Once triggered, continues to emit frames until a falling edge is detected,
-    /// at which point it waits for the next rising edge.
+    /// Processes an incoming frame and evaluates trigger conditions using the current strategy.
+    /// When a matching edge is detected, emits a frame that starts at the edge point.
+    /// Once triggered, continues to emit frames until the opposite edge is detected,
+    /// at which point it waits for the next trigger edge.
     /// </summary>
     public void ProcessFrame(ReceivedFrame frame, DeviceSettings deviceSettings)
     {
         if (frame.Samples.Length == 0)
             return;
+
+        // Update detector strategy if trigger mode changed
+        UpdateDetectorStrategy(deviceSettings.TriggerEdgeMode);
 
         int triggerChannelIndex = Math.Clamp(deviceSettings.TriggerChannel, 0, frame.Samples.Length - 1);
         float[] triggerChannelData = frame.Samples[triggerChannelIndex];
@@ -61,31 +62,31 @@ public class TriggerEngine
         // Apply coupling mode
         float[] processedData = ApplyCoupling(triggerChannelData, deviceSettings.Coupling);
 
-        // Detect rising edge on trigger channel
-        int risingEdgeIndex = FindRisingEdge(processedData, deviceSettings.TriggerValue);
-        bool fallingEdgeDetected = DetectFallingEdge(processedData, deviceSettings.TriggerValue);
+        // Detect edge using current strategy
+        int edgeIndex = _currentDetector.FindEdge(processedData, _previousSampleBuffer, deviceSettings.TriggerValue);
+        bool oppositeEdgeDetected = DetectOppositeEdge(processedData, deviceSettings.TriggerValue, deviceSettings.TriggerEdgeMode);
 
-        // If already triggered and signal falls below level, reset and wait for next rising edge
-        if (fallingEdgeDetected && _isTriggered)
+        // If already triggered and opposite edge detected, reset and wait for next trigger edge
+        if (oppositeEdgeDetected && _isTriggered)
         {
             _isTriggered = false;
             _framesSinceLastTrigger = 0;
         }
 
-        // If rising edge detected, always emit a new frame from the trigger point
-        if (risingEdgeIndex >= 0)
+        // If trigger edge detected, always emit a new frame from the edge point
+        if (edgeIndex >= 0)
         {
-            // Rising edge detected - create and emit frame starting from trigger point
+            // Edge detected - create and emit frame starting from edge point
             _isTriggered = true;
             _framesSinceLastTrigger = 0;
 
-            // Create a new frame that starts from the rising edge point
-            ReceivedFrame triggeredFrame = CreateFrameFromTriggerPoint(frame, risingEdgeIndex, triggerChannelIndex);
+            // Create a new frame that starts from the edge point
+            ReceivedFrame triggeredFrame = CreateFrameFromTriggerPoint(frame, edgeIndex, triggerChannelIndex);
             TriggeredFrameReady?.Invoke(triggeredFrame);
         }
         else if (_isTriggered)
         {
-            // No rising edge, but already triggered - continue emitting frames
+            // No edge detected, but already triggered - continue emitting frames
             _framesSinceLastTrigger++;
             TriggeredFrameReady?.Invoke(frame);
         }
@@ -105,47 +106,46 @@ public class TriggerEngine
     }
 
     /// <summary>
-    /// Finds the index of a rising edge in the current frame.
-    /// Checks both within the current frame and across the boundary with the previous frame.
-    /// Returns the index where the rising edge occurs, or -1 if none found.
+    /// Updates the detector strategy based on the current trigger edge mode.
+    /// This allows dynamic switching between rising and falling edge detection.
     /// </summary>
-    private int FindRisingEdge(float[] samples, float triggerLevel)
+    private void UpdateDetectorStrategy(TriggerEdgeMode edgeMode)
     {
-        if (samples.Length == 0)
-            return -1;
-
-        // Check within current frame
-        for (int i = 1; i < samples.Length; i++)
+        _currentDetector = edgeMode switch
         {
-            if (samples[i - 1] <= triggerLevel && samples[i] > triggerLevel)
-                return i;
-        }
-
-        // Check boundary with previous frame
-        if (_previousSampleBuffer.Length > 0)
-        {
-            float lastPrevious = _previousSampleBuffer[_previousSampleBuffer.Length - 1];
-            if (lastPrevious <= triggerLevel && samples[0] > triggerLevel)
-                return 0; // Rising edge at the start of current frame
-        }
-
-        return -1;
+            TriggerEdgeMode.Rising => new RisingEdgeDetector(),
+            TriggerEdgeMode.Falling => new FallingEdgeDetector(),
+            _ => new RisingEdgeDetector() // Default fallback
+        };
     }
 
     /// <summary>
-    /// Detects a falling edge: transition from above or equal to trigger level to below trigger level.
-    /// Used for hysteresis - allows detecting the next rising edge after the signal falls back below.
+    /// Detects the opposite edge of the current trigger mode.
+    /// Used for hysteresis: after triggering on the selected edge, waits for the opposite edge.
     /// </summary>
-    private bool DetectFallingEdge(float[] samples, float triggerLevel)
+    private bool DetectOppositeEdge(float[] samples, float triggerLevel, TriggerEdgeMode triggerMode)
     {
         if (samples.Length == 0)
             return false;
 
-        // Check within current frame
-        for (int i = 1; i < samples.Length; i++)
+        // Opposite edge detection
+        if (triggerMode == TriggerEdgeMode.Rising)
         {
-            if (samples[i - 1] >= triggerLevel && samples[i] < triggerLevel)
-                return true;
+            // For rising trigger, detect falling edge
+            for (int i = 1; i < samples.Length; i++)
+            {
+                if (samples[i - 1] >= triggerLevel && samples[i] < triggerLevel)
+                    return true;
+            }
+        }
+        else // Falling trigger mode
+        {
+            // For falling trigger, detect rising edge
+            for (int i = 1; i < samples.Length; i++)
+            {
+                if (samples[i - 1] <= triggerLevel && samples[i] > triggerLevel)
+                    return true;
+            }
         }
 
         return false;

@@ -31,6 +31,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     // Commands
     public ICommand ToggleChannelCommand { get; }
     public ICommand SetCouplingCommand { get; }
+    public ICommand SetTriggerEdgeCommand { get; }
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
     public ICommand CycleTriggerChannelCommand { get; }
@@ -54,6 +55,9 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     [ObservableProperty]
     private CouplingMode coupling = CouplingMode.DC;
+
+    [ObservableProperty]
+    private TriggerEdgeMode triggerEdgeMode = TriggerEdgeMode.Rising;
 
     [ObservableProperty]
     private int oscilloscopePort = 12345;
@@ -90,6 +94,9 @@ public partial class OscilloscopeViewModel : ObservableObject
     // Helper properties for button backgrounds so view can bind to them
     public Color AcButtonBackground => Coupling == CouplingMode.AC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color DcButtonBackground => Coupling == CouplingMode.DC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+
+    public Color RisingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Rising ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    public Color FallingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Falling ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
     // Trigger engine properties
     [ObservableProperty]
@@ -138,6 +145,11 @@ public partial class OscilloscopeViewModel : ObservableObject
         {
             if (Enum.TryParse<CouplingMode>(couplingModeString ?? "DC", true, out var couplingMode))
                 Coupling = couplingMode;
+        });
+        SetTriggerEdgeCommand = new RelayCommand<string>(triggerEdgeModeString =>
+        {
+            if (Enum.TryParse<TriggerEdgeMode>(triggerEdgeModeString ?? "Rising", true, out var triggerEdgeMode))
+                TriggerEdgeMode = triggerEdgeMode;
         });
         ConnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
         DisconnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
@@ -190,6 +202,18 @@ public partial class OscilloscopeViewModel : ObservableObject
                 Device.Coupling = Coupling;
                 OnPropertyChanged(nameof(AcButtonBackground));
                 OnPropertyChanged(nameof(DcButtonBackground));
+                Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(TriggerEdgeMode))
+            {
+                Device.TriggerEdgeMode = TriggerEdgeMode;
+                OnPropertyChanged(nameof(RisingEdgeButtonBackground));
+                OnPropertyChanged(nameof(FallingEdgeButtonBackground));
+
+                // Reset trigger when edge mode changes
+                if (_triggerEngine != null)
+                    _triggerEngine.Reset();
+                IsTriggered = false;
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(OscilloscopePort))

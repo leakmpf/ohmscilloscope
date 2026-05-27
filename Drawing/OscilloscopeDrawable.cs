@@ -58,7 +58,13 @@ public class OscilloscopeDrawable(
     {
         var triggerColor = AppRes.Color("OscTrigger");
         float centerY = rect.Top + rect.Height / 2;
-        float triggerY = centerY - (device.TriggerValue * display.TimebaseY * rect.Height / 6);
+
+        // Get the offset of the trigger channel
+        int triggerChannelIndex = Math.Clamp(device.TriggerChannel, 0, data.ChannelCount - 1);
+        float channelOffset = display.ChannelOffset[triggerChannelIndex] * rect.Height / 6;
+
+        // Calculate trigger Y position with channel offset applied
+        float triggerY = centerY - (device.TriggerValue * display.TimebaseY * rect.Height / 6) - channelOffset;
 
         canvas.StrokeColor = triggerColor;
         canvas.StrokeSize = 1;

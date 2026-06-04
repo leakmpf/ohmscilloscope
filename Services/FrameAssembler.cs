@@ -22,10 +22,16 @@ namespace ohmscilloscope.Services
         private uint? _expectedId;
         private DateTime _timeout;
 
+        // Guards _buffer, _ids, _expectedId and _timeout against concurrent
+        // access from the background ReceiveLoop and CheckTimeoutLoop threads.
+        private readonly object _lock = new();
+
         public event Action<ReceiveFrame>? FrameReady;
 
         public void ProcessPacket(byte[] data)
         {
+            lock (_lock)
+            {
             if (data.Length < HEADER_SIZE) return;
 
             uint magic = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(0, 4));
@@ -53,6 +59,7 @@ namespace ohmscilloscope.Services
             };
 
             HandleFrame(frame);
+            } // end lock
         }
 
         private void HandleFrame(ReceiveFrame frame)
@@ -60,7 +67,7 @@ namespace ohmscilloscope.Services
             if (_expectedId == null)
             {
                 _expectedId = frame.FrameId;
-                _timeout = DateTime.UtcNow.AddMilliseconds(8);
+                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
             }
 
             if (frame.FrameId < _expectedId)
@@ -80,7 +87,7 @@ namespace ohmscilloscope.Services
             Flush();
 
             if (_timeout == default)
-                _timeout = DateTime.UtcNow.AddMilliseconds(8);
+                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
         }
 
         private void Flush()
@@ -98,19 +105,38 @@ namespace ohmscilloscope.Services
                 FrameReady?.Invoke(frame);
 
                 _expectedId++;
-                _timeout = DateTime.UtcNow.AddMilliseconds(8);
+                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
+            }
+        }
+
+        /// <summary>
+        /// Resets the assembler to its initial state. Call this whenever the ESP
+        /// resets its own frame counter (e.g. after a RECONFIG that resets frame_id to 0),
+        /// so the next incoming frame is accepted unconditionally.
+        /// </summary>
+        public void Reset()
+        {
+            lock (_lock)
+            {
+                _expectedId = null;
+                _timeout = default;
+                Array.Clear(_buffer);
+                Array.Clear(_ids);
             }
         }
 
         public void CheckTimeout()
         {
-            if (_expectedId == null) return;
-
-            if (DateTime.UtcNow > _timeout)
+            lock (_lock)
             {
-                _expectedId++;
-                _timeout = DateTime.UtcNow.AddMilliseconds(8);
-                Flush();
+                if (_expectedId == null) return;
+
+                if (DateTime.UtcNow > _timeout)
+                {
+                    _expectedId++;
+                    _timeout = DateTime.UtcNow.AddMilliseconds(1000);
+                    Flush();
+                }
             }
         }
 

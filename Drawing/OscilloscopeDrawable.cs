@@ -6,7 +6,7 @@ namespace ohmscilloscope.Drawing;
 
 /// <summary>
 /// Renders the oscilloscope display.
-/// Reads all state from the supplied models — owns no state itself.
+/// Reads all state from the supplied models ï¿½ owns no state itself.
 /// </summary>
 public class OscilloscopeDrawable(
     ChannelData data,
@@ -80,8 +80,6 @@ public class OscilloscopeDrawable(
 
     private void DrawChannel(ICanvas canvas, RectF rect, float[] samples, Color color, int channelIndex)
     {
-        float[] displayData = ApplyCoupling(samples);
-
         canvas.StrokeColor = color;
         canvas.StrokeSize = 2;
 
@@ -89,14 +87,14 @@ public class OscilloscopeDrawable(
         float centerY = rect.Top + rect.Height / 2;
         float channelOffset = display.ChannelOffset[channelIndex] * rect.Height / 6;
 
-        int visibleSamples = Math.Min((int)(samples.Length / display.TimebaseX), displayData.Length);
-        int startIndex = Math.Max(0, displayData.Length - visibleSamples);
+        int visibleSamples = Math.Min((int)(samples.Length / display.TimebaseX), samples.Length);
+        int startIndex = Math.Max(0, samples.Length - visibleSamples);
 
-        for (int i = startIndex; i < displayData.Length; i++)
+        for (int i = startIndex; i < samples.Length; i++)
         {
             float t = (float)(i - startIndex) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
             float x = rect.Left + t * rect.Width;
-            float y = centerY - (displayData[i] * display.TimebaseY * rect.Height / 6) - channelOffset;
+            float y = centerY - (samples[i] * display.TimebaseY * rect.Height / 6) - channelOffset;
             y = Math.Clamp(y, rect.Top, rect.Bottom);
 
             if (i == startIndex)
@@ -106,22 +104,5 @@ public class OscilloscopeDrawable(
         }
 
         canvas.DrawPath(path);
-    }
-
-    private float[] ApplyCoupling(float[] samples)
-    {
-        if (device.Coupling == CouplingMode.DC || samples.Length == 0)
-            return samples;
-
-        float mean = 0;
-        for (int i = 0; i < samples.Length; i++)
-            mean += samples[i];
-        mean /= samples.Length;
-
-        var acData = new float[samples.Length];
-        for (int i = 0; i < samples.Length; i++)
-            acData[i] = samples[i] - mean;
-
-        return acData;
     }
 }

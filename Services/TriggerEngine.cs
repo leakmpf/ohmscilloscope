@@ -59,12 +59,9 @@ public class TriggerEngine
         if (triggerChannelData.Length == 0)
             return;
 
-        // Apply coupling mode
-        float[] processedData = ApplyCoupling(triggerChannelData, deviceSettings.Coupling);
-
         // Detect edge using current strategy
-        int edgeIndex = _currentDetector.FindEdge(processedData, _previousSampleBuffer, deviceSettings.TriggerValue);
-        bool oppositeEdgeDetected = DetectOppositeEdge(processedData, deviceSettings.TriggerValue, deviceSettings.TriggerEdgeMode);
+        int edgeIndex = _currentDetector.FindEdge(triggerChannelData, _previousSampleBuffer, deviceSettings.TriggerValue);
+        bool oppositeEdgeDetected = DetectOppositeEdge(triggerChannelData, deviceSettings.TriggerValue, deviceSettings.TriggerEdgeMode);
 
         // If already triggered and opposite edge detected, reset and wait for next trigger edge
         if (oppositeEdgeDetected && _isTriggered)
@@ -92,7 +89,7 @@ public class TriggerEngine
         }
 
         // Store current data for next iteration's edge detection
-        _previousSampleBuffer = processedData;
+        _previousSampleBuffer = triggerChannelData;
     }
 
     /// <summary>
@@ -186,27 +183,4 @@ public class TriggerEngine
         return triggeredFrame;
     }
 
-    /// <summary>
-    /// Applies AC or DC coupling to the signal.
-    /// DC coupling: signal as-is
-    /// AC coupling: removes DC offset (mean value)
-    /// </summary>
-    private static float[] ApplyCoupling(float[] samples, CouplingMode coupling)
-    {
-        if (coupling == CouplingMode.DC || samples.Length == 0)
-            return samples;
-
-        // Calculate mean
-        float mean = 0;
-        for (int i = 0; i < samples.Length; i++)
-            mean += samples[i];
-        mean /= samples.Length;
-
-        // Remove DC offset
-        var acData = new float[samples.Length];
-        for (int i = 0; i < samples.Length; i++)
-            acData[i] = samples[i] - mean;
-
-        return acData;
-    }
 }

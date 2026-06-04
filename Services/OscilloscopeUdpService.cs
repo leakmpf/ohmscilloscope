@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Net.Sockets;
 using System.Text.Json;
 using ohmscilloscope.Helpers;
 using ohmscilloscope.Models;
@@ -53,8 +55,8 @@ public class OscilloscopeUdpService : IDisposable
             _udpReceiver.PacketReceived += _frameAssembler.ProcessPacket;
             _udpReceiver.Start();
 
-            // Start timeout check loop
-            _ = CheckTimeoutLoop(_cancellationTokenSource.Token);
+            // Start timeout check loop on a background thread (matches ReceiveLoop's thread)
+            _ = Task.Run(() => CheckTimeoutLoop(_cancellationTokenSource.Token));
 
             // Start data live status monitor
             _ = MonitorDataLiveStatus(_cancellationTokenSource.Token);
@@ -149,6 +151,82 @@ public class OscilloscopeUdpService : IDisposable
         {
             // Expected when stopping
         }
+    }
+
+    private const string EspIp = "192.168.4.1";
+    private const int ConfigPort = 12346;
+    private const uint ConfigMagic = 0xCF000001;
+
+    /// <summary>
+    /// Magic the ESP sends in its ACK packet after finishing reconfiguration.
+    /// ESP firmware must: reset frame_id to 0, then send 4 bytes (0x020000CF
+    /// in memory, i.e. little-endian 0xCF000002) back to sender_ip:12346.
+    /// </summary>
+    public const uint AckMagic = 0xCF000002;
+    private const int AckTimeoutMs = 3000;
+
+    /// <summary>
+    /// Sends a 9-byte config packet to the ESP, then listens on the same port (12346)
+    /// for an ACK reply.  When the ACK arrives the frame assembler is reset so the
+    /// new frame sequence (ESP resets frame_id to 0) is accepted immediately.
+    /// If no ACK arrives within <see cref="AckTimeoutMs"/> ms (firmware not yet
+    /// updated) the method returns false but the config was still sent.
+    ///
+    /// Config packet layout (little-endian, packed):
+    ///   magic(4) + poti1(2) + poti2(2) + mux_flags(1) = 9 bytes
+    /// </summary>
+    public async Task<bool> SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode coupling)
+    {
+        try
+        {
+            byte[] packet = new byte[9];
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(0, 4), ConfigMagic);
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4, 2), poti1);
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), poti2);
+            // CouplingMode values match firmware mux_mode_t directly (DC=0, DC_50=1, AC=2, AC_50=3).
+            // Same mode applied to both channels: bits[1:0] = CH1, bits[3:2] = CH2.
+            byte couplingBits = (byte)coupling;
+            packet[8] = (byte)(couplingBits | (couplingBits << 2));
+
+            // Bind to ConfigPort so our source port is 12346.
+            // The ESP sees sender = our_ip:12346 and can reply to that same port.
+            using var udp = new UdpClient(ConfigPort);
+            await udp.SendAsync(packet, packet.Length, EspIp, ConfigPort);
+
+            // Wait for the ACK packet that signals the ESP has finished and
+            // reset its frame counter to 0.
+            using var cts = new CancellationTokenSource(AckTimeoutMs);
+            while (true)
+            {
+                UdpReceiveResult result;
+                try
+                {
+                    result = await udp.ReceiveAsync(cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // No ACK within timeout — firmware may not support it yet.
+                    break;
+                }
+
+                if (result.Buffer.Length >= 4 &&
+                    BinaryPrimitives.ReadUInt32LittleEndian(result.Buffer.AsSpan(0, 4)) == AckMagic)
+                {
+                    // Reset the assembler: the ESP has restarted its frame_id at 0
+                    // so the very next data frame is accepted without waiting for
+                    // the 1-second CheckTimeout to resync.
+                    _frameAssembler?.Reset();
+                    return true;
+                }
+                // Not our ACK (stray packet) — keep waiting until timeout.
+            }
+        }
+        catch (Exception ex)
+        {
+            await ErrorLogger.LogErrorAsync("RECONFIG failed", ex);
+        }
+
+        return false;
     }
 
     /// <summary>

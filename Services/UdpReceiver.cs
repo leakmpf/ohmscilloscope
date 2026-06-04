@@ -19,7 +19,9 @@ namespace ohmscilloscope.Services
             if (_cts != null) return;
 
             _cts = new CancellationTokenSource();
-            _ = ReceiveLoop(_cts.Token);
+            // Run on a background thread so UDP receive + packet processing
+            // never block the UI dispatcher thread.
+            _ = Task.Run(() => ReceiveLoop(_cts.Token));
         }
 
         public void Stop()

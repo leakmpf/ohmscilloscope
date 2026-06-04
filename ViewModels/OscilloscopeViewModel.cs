@@ -35,6 +35,12 @@ public partial class OscilloscopeViewModel : ObservableObject
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
     public ICommand CycleTriggerChannelCommand { get; }
+    public ICommand CycleAcquisitionModeCommand { get; }
+    public ICommand ReconfigCommand { get; }
+    public ICommand IncreasePoti1Command { get; }
+    public ICommand DecreasePoti1Command { get; }
+    public ICommand IncreasePoti2Command { get; }
+    public ICommand DecreasePoti2Command { get; }
 
     // Bindable properties
     [ObservableProperty]
@@ -91,14 +97,53 @@ public partial class OscilloscopeViewModel : ObservableObject
         }
     }
 
-    // Helper properties for button backgrounds so view can bind to them
-    public Color AcButtonBackground => Coupling == CouplingMode.AC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
-    public Color DcButtonBackground => Coupling == CouplingMode.DC ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    // Button text: shows the active sub-mode (50 Ω or plain)
+    public string AcButtonText => Coupling == CouplingMode.AC_50 ? "AC 50Ω" : "AC";
+    public string DcButtonText => Coupling == CouplingMode.DC_50 ? "DC 50Ω" : "DC";
+
+    // Button backgrounds: highlight the whole family (AC or DC), not just one variant
+    public Color AcButtonBackground => Coupling is CouplingMode.AC or CouplingMode.AC_50
+        ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    public Color DcButtonBackground => Coupling is CouplingMode.DC or CouplingMode.DC_50
+        ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
     public Color RisingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Rising ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color FallingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Falling ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
+    public string AcquisitionModeText => AcquisitionMode switch
+    {
+        AcquisitionMode.Run    => "RUN",
+        AcquisitionMode.Single => "SINGLE",
+        _                      => "STOP"
+    };
+
+    public Color AcquisitionModeBackground => AcquisitionMode switch
+    {
+        AcquisitionMode.Run    => AppRes.Color("Valid"),
+        AcquisitionMode.Single => AppRes.Color("Accent"),
+        _                      => AppRes.Color("OscControlBg")
+    };
+
+    // 10 evenly spaced steps across the 0–1023 potentiometer range
+    private static readonly ushort[] PotiSteps =
+        Enumerable.Range(0, 10).Select(i => (ushort)Math.Round(i * 1023.0 / 9)).ToArray();
+
+    public string Poti1Text => PotiSteps[Poti1Index].ToString();
+    public string Poti2Text => PotiSteps[Poti2Index].ToString();
+
     // Trigger engine properties
+    [ObservableProperty]
+    private AcquisitionMode acquisitionMode = AcquisitionMode.Stop;
+
+    [ObservableProperty]
+    private bool isReconfigDone = false;
+
+    [ObservableProperty]
+    private int poti1Index = 0;
+
+    [ObservableProperty]
+    private int poti2Index = 0;
+
     [ObservableProperty]
     private bool isTriggered;
 
@@ -141,10 +186,17 @@ public partial class OscilloscopeViewModel : ObservableObject
 
         // Commands
         ToggleChannelCommand = new RelayCommand<ChannelInfo>(channel => { if (channel is not null) ToggleChannel(channel); });
-        SetCouplingCommand = new RelayCommand<string>(couplingModeString =>
+        SetCouplingCommand = new RelayCommand<string>(group =>
         {
-            if (Enum.TryParse<CouplingMode>(couplingModeString ?? "DC", true, out var couplingMode))
-                Coupling = couplingMode;
+            Coupling = group switch
+            {
+                // Tap DC family: if already on DC toggle to DC_50, and vice-versa;
+                //                coming from AC always lands on plain DC first.
+                "DC" => Coupling == CouplingMode.DC ? CouplingMode.DC_50 : CouplingMode.DC,
+                // Tap AC family: same symmetrical logic.
+                "AC" => Coupling == CouplingMode.AC ? CouplingMode.AC_50 : CouplingMode.AC,
+                _    => Coupling
+            };
         });
         SetTriggerEdgeCommand = new RelayCommand<string>(triggerEdgeModeString =>
         {
@@ -153,9 +205,20 @@ public partial class OscilloscopeViewModel : ObservableObject
         });
         ConnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
         DisconnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
-        CycleTriggerChannelCommand =new RelayCommand(CycleTriggerChannel);
+        CycleTriggerChannelCommand = new RelayCommand(CycleTriggerChannel);
+        CycleAcquisitionModeCommand = new RelayCommand(CycleAcquisitionMode);
+        ReconfigCommand = new RelayCommand(async () => await ExecuteReconfigAsync());
+        IncreasePoti1Command = new RelayCommand(() => { if (Poti1Index < 9) Poti1Index++; });
+        DecreasePoti1Command = new RelayCommand(() => { if (Poti1Index > 0) Poti1Index--; });
+        IncreasePoti2Command = new RelayCommand(() => { if (Poti2Index < 9) Poti2Index++; });
+        DecreasePoti2Command = new RelayCommand(() => { if (Poti2Index > 0) Poti2Index--; });
         // Load saved preferences
         OscilloscopePort = Preferences.Get("oscilloscope_port", 12345);
+
+        // Kick off the initial connection now that all subscriptions are in place.
+        // The OscilloscopePort assignment above happens before this handler is wired,
+        // so the PropertyChanged-triggered path never fires on startup.
+        _ = AutoConnectAsync();
 
         // Subscribe to property changes
         PropertyChanged += (sender, eventArgs) =>
@@ -202,6 +265,8 @@ public partial class OscilloscopeViewModel : ObservableObject
                 Device.Coupling = Coupling;
                 OnPropertyChanged(nameof(AcButtonBackground));
                 OnPropertyChanged(nameof(DcButtonBackground));
+                OnPropertyChanged(nameof(AcButtonText));
+                OnPropertyChanged(nameof(DcButtonText));
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(TriggerEdgeMode))
@@ -215,6 +280,19 @@ public partial class OscilloscopeViewModel : ObservableObject
                     _triggerEngine.Reset();
                 IsTriggered = false;
                 Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(AcquisitionMode))
+            {
+                OnPropertyChanged(nameof(AcquisitionModeText));
+                OnPropertyChanged(nameof(AcquisitionModeBackground));
+            }
+            else if (eventArgs.PropertyName == nameof(Poti1Index))
+            {
+                OnPropertyChanged(nameof(Poti1Text));
+            }
+            else if (eventArgs.PropertyName == nameof(Poti2Index))
+            {
+                OnPropertyChanged(nameof(Poti2Text));
             }
             else if (eventArgs.PropertyName == nameof(OscilloscopePort))
             {
@@ -333,17 +411,18 @@ public partial class OscilloscopeViewModel : ObservableObject
                 IsTriggered = _triggerEngine.IsTriggered;
                 FramesSinceLastTrigger = _triggerEngine.FramesSinceLastTrigger;
                 LoadFrame(frame);
+                if (AcquisitionMode == AcquisitionMode.Single)
+                    AcquisitionMode = AcquisitionMode.Stop;
             });
 
             _udpService = new OscilloscopeUdpService();
 
-            // Subscribe to frame events - feed them to trigger engine
+            // Subscribe to frame events - gate by acquisition mode before feeding trigger engine
             _udpService.FrameReceived += frame => MainThread.BeginInvokeOnMainThread(() =>
             {
-                if (_triggerEngine != null)
-                {
-                    _triggerEngine.ProcessFrame(frame, Device);
-                }
+                if (_triggerEngine == null || AcquisitionMode == AcquisitionMode.Stop)
+                    return;
+                _triggerEngine.ProcessFrame(frame, Device);
             });
 
             // Subscribe to data live status changes
@@ -413,5 +492,30 @@ public partial class OscilloscopeViewModel : ObservableObject
         TriggerChannel = (TriggerChannel + 1) % Channels.Count;
 
         OnPropertyChanged(nameof(SelectedTriggerChannel));
+    }
+
+    private void CycleAcquisitionMode()
+    {
+        AcquisitionMode = AcquisitionMode switch
+        {
+            AcquisitionMode.Stop   => AcquisitionMode.Run,
+            AcquisitionMode.Run    => AcquisitionMode.Single,
+            AcquisitionMode.Single => AcquisitionMode.Stop,
+            _                      => AcquisitionMode.Stop
+        };
+    }
+
+    private async Task ExecuteReconfigAsync()
+    {
+        if (_udpService != null)
+        {
+            await _udpService.SendConfigAndWaitAckAsync(
+                PotiSteps[Poti1Index],
+                PotiSteps[Poti2Index],
+                Coupling);
+        }
+        // Mark reconfig done regardless of whether the ACK arrived —
+        // the config packet was sent either way.
+        IsReconfigDone = true;
     }
 }

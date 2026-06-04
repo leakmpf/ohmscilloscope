@@ -58,6 +58,16 @@
                                VerticalOptions="Center"/>
                     </HorizontalStackLayout>
 
+                    <!-- Acquisition + RECONFIG -->
+                    <Button Text="{Binding AcquisitionModeText}"
+                            Command="{Binding CycleAcquisitionModeCommand}"
+                            BackgroundColor="{Binding AcquisitionModeBackground}"
+                            IsEnabled="{Binding IsReconfigDone}"
+                            Style="{StaticResource OscToggleButton}"/>
+                    <Button Text="RECONFIG"
+                            Command="{Binding ReconfigCommand}"
+                            Style="{StaticResource OscToggleButton}"/>
+
                     <!-- Time/Div X -->
                     <Label Text="Time/Div (X)" Style="{StaticResource OscSectionLabel}"/>
                     <Slider Minimum="0.1" Maximum="5"
@@ -171,17 +181,59 @@
                     <Label Text="Coupling" Style="{StaticResource OscSectionLabel}"
                            Margin="0,15,0,0"/>
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
-                        <Button Text="AC"
+                        <Button Text="{Binding AcButtonText}"
                                 Command="{Binding SetCouplingCommand}"
                                 CommandParameter="AC"
                                 BackgroundColor="{Binding AcButtonBackground}"
                                 Style="{StaticResource OscToggleButton}"/>
-                        <Button Grid.Column="1" Text="DC"
+                        <Button Grid.Column="1"
+                                Text="{Binding DcButtonText}"
                                 Command="{Binding SetCouplingCommand}"
                                 CommandParameter="DC"
                                 BackgroundColor="{Binding DcButtonBackground}"
                                 Style="{StaticResource OscToggleButton}"/>
                     </Grid>
+
+
+                    <!-- Hardware Gain -->
+                    <Label Text="CH1 Gain" Style="{StaticResource OscSectionLabel}"
+                           Margin="0,15,0,0"/>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                        <Button Text="&lt;"
+                                Command="{Binding DecreasePoti1Command}"
+                                Style="{StaticResource OscToggleButton}"
+                                WidthRequest="44"/>
+                        <Label Grid.Column="1"
+                               Text="{Binding Poti1Text}"
+                               Style="{StaticResource OscValueLabel}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center"/>
+                        <Button Grid.Column="2"
+                                Text="&gt;"
+                                Command="{Binding IncreasePoti1Command}"
+                                Style="{StaticResource OscToggleButton}"
+                                WidthRequest="44"/>
+                    </Grid>
+
+                    <Label Text="CH2 Gain" Style="{StaticResource OscSectionLabel}"
+                           Margin="0,5,0,0"/>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                        <Button Text="&lt;"
+                                Command="{Binding DecreasePoti2Command}"
+                                Style="{StaticResource OscToggleButton}"
+                                WidthRequest="44"/>
+                        <Label Grid.Column="1"
+                               Text="{Binding Poti2Text}"
+                               Style="{StaticResource OscValueLabel}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center"/>
+                        <Button Grid.Column="2"
+                                Text="&gt;"
+                                Command="{Binding IncreasePoti2Command}"
+                                Style="{StaticResource OscToggleButton}"
+                                WidthRequest="44"/>
+                    </Grid>
+
 
                     <!-- Channel options -->
                     <Label Text="Channels" Style="{StaticResource OscSectionLabel}"
@@ -250,18 +302,6 @@
                             </BindableLayout.ItemTemplate>
                         </VerticalStackLayout>
                     </Border>
-
-                    <!-- Connection Settings -->
-                    <Label Text="Connection Settings" Style="{StaticResource OscSectionLabel}" Margin="0,15,0,0"/>
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto" ColumnSpacing="8" RowSpacing="8">
-                        <!-- Port -->
-                        <Label Text="Port:" Style="{StaticResource OscFieldLabel}"/>
-                        <Entry Grid.Column="1"
-                               Text="{Binding OscilloscopePort}"
-                               Keyboard="Numeric"
-                               Placeholder="12345"
-                               Style="{StaticResource OscEntry}"/>
-                    </Grid>
 
 
                 </VerticalStackLayout>

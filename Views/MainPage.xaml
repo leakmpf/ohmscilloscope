@@ -66,6 +66,7 @@
                             Style="{StaticResource OscToggleButton}"/>
                     <Button Text="RECONFIG"
                             Command="{Binding ReconfigCommand}"
+                            BackgroundColor="{Binding ReconfigButtonBackground}"
                             Style="{StaticResource OscToggleButton}"/>
 
                     <!-- Time/Div X -->
@@ -201,6 +202,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
                         <Button Text="&lt;"
                                 Command="{Binding DecreasePoti1Command}"
+                                BackgroundColor="{Binding DecreasePoti1ButtonBackground}"
                                 Style="{StaticResource OscToggleButton}"
                                 WidthRequest="44"/>
                         <Label Grid.Column="1"
@@ -211,6 +213,7 @@
                         <Button Grid.Column="2"
                                 Text="&gt;"
                                 Command="{Binding IncreasePoti1Command}"
+                                BackgroundColor="{Binding IncreasePoti1ButtonBackground}"
                                 Style="{StaticResource OscToggleButton}"
                                 WidthRequest="44"/>
                     </Grid>
@@ -220,6 +223,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
                         <Button Text="&lt;"
                                 Command="{Binding DecreasePoti2Command}"
+                                BackgroundColor="{Binding DecreasePoti2ButtonBackground}"
                                 Style="{StaticResource OscToggleButton}"
                                 WidthRequest="44"/>
                         <Label Grid.Column="1"
@@ -230,6 +234,7 @@
                         <Button Grid.Column="2"
                                 Text="&gt;"
                                 Command="{Binding IncreasePoti2Command}"
+                                BackgroundColor="{Binding IncreasePoti2ButtonBackground}"
                                 Style="{StaticResource OscToggleButton}"
                                 WidthRequest="44"/>
                     </Grid>

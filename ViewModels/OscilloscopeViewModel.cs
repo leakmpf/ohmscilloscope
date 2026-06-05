@@ -110,6 +110,13 @@ public partial class OscilloscopeViewModel : ObservableObject
     public Color RisingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Rising ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color FallingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Falling ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
+    public Color ReconfigButtonBackground => AppRes.Color("Accent");
+
+    public Color IncreasePoti1ButtonBackground => Poti1Index < 9 ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    public Color DecreasePoti1ButtonBackground => Poti1Index > 0 ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    public Color IncreasePoti2ButtonBackground => Poti2Index < 9 ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    public Color DecreasePoti2ButtonBackground => Poti2Index > 0 ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+
     public string AcquisitionModeText => AcquisitionMode switch
     {
         AcquisitionMode.Run    => "RUN",
@@ -119,8 +126,8 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     public Color AcquisitionModeBackground => AcquisitionMode switch
     {
-        AcquisitionMode.Run    => AppRes.Color("Valid"),
-        AcquisitionMode.Single => AppRes.Color("Accent"),
+        AcquisitionMode.Run    => AppRes.Color("OscRunMode"),
+        AcquisitionMode.Single => AppRes.Color("OscSingleMode"),
         _                      => AppRes.Color("OscControlBg")
     };
 
@@ -289,10 +296,14 @@ public partial class OscilloscopeViewModel : ObservableObject
             else if (eventArgs.PropertyName == nameof(Poti1Index))
             {
                 OnPropertyChanged(nameof(Poti1Text));
+                OnPropertyChanged(nameof(IncreasePoti1ButtonBackground));
+                OnPropertyChanged(nameof(DecreasePoti1ButtonBackground));
             }
             else if (eventArgs.PropertyName == nameof(Poti2Index))
             {
                 OnPropertyChanged(nameof(Poti2Text));
+                OnPropertyChanged(nameof(IncreasePoti2ButtonBackground));
+                OnPropertyChanged(nameof(DecreasePoti2ButtonBackground));
             }
             else if (eventArgs.PropertyName == nameof(OscilloscopePort))
             {

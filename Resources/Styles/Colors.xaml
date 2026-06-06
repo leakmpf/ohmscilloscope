@@ -29,6 +29,7 @@
     <!-- Oscilloscope theme colors -->
     <Color x:Key="Accent">#d40000</Color>
     <Color x:Key="Valid">#3b64e3</Color>
+    <Color x:Key="OscNoTrigger">#e8a020</Color>
 
     <Color x:Key="OscBg">#1a1a1a</Color>
     <Color x:Key="OscDisplayBg">#0a0a0a</Color>

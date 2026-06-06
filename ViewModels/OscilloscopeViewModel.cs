@@ -28,6 +28,13 @@ public partial class OscilloscopeViewModel : ObservableObject
     // UI collections
     public ObservableCollection<ChannelInfo> Channels { get; } = [];
 
+    // Time/Div discrete step values (seconds per division)
+    public static readonly float[] TimeDivSteps =
+    [
+        1e-6f, 1e-5f, 1e-4f, 2e-4f, 5e-4f,     // 1µs, 10µs, 100µs, 200µs, 500µs
+        1e-3f, 1e-2f, 0.1f,  0.2f,  0.5f, 1.0f  // 1ms, 10ms, 100ms, 200ms, 500ms, 1s
+    ];
+
     // Commands
     public ICommand ToggleChannelCommand { get; }
     public ICommand SetCouplingCommand { get; }
@@ -41,12 +48,38 @@ public partial class OscilloscopeViewModel : ObservableObject
     public ICommand DecreasePoti1Command { get; }
     public ICommand IncreasePoti2Command { get; }
     public ICommand DecreasePoti2Command { get; }
+    public ICommand IncreaseTimeDivCommand { get; }
+    public ICommand DecreaseTimeDivCommand { get; }
+    public ICommand ShowTimeDivEntryCommand { get; }
+    public ICommand CommitTimeDivEntryCommand { get; }
 
     // Bindable properties
-    [ObservableProperty]
-    private float timebaseX = 1f;
 
-    public string TimebaseXText => $"{TimebaseX:F1}x";
+    [ObservableProperty]
+    private float triggerHorizPosition = 0.5f; // 0.0 = left, 0.5 = center, 1.0 = right
+
+    public string TriggerHorizPositionText =>
+        $"{(int)MathF.Round(TriggerHorizPosition * 100)}%";
+
+    [ObservableProperty]
+    private float timeDivSeconds = 1e-3f; // source of truth: 1µs–1s
+
+    // Log-scale gateway for the XAML Slider (Minimum=-6, Maximum=0 → 1µs–1s).
+    // Not [ObservableProperty] — notified manually from the TimeDivSeconds handler.
+    public float TimeDivSliderLogValue
+    {
+        get => MathF.Log10(Math.Max(TimeDivSeconds, 1e-6f));
+        set => TimeDivSeconds = Math.Clamp(MathF.Pow(10f, value), 1e-6f, 1.0f);
+    }
+
+    [ObservableProperty]
+    private bool isTimeDivEntryVisible = false;
+
+    [ObservableProperty]
+    private string timeDivEntryText = "";
+
+    [ObservableProperty]
+    private AcquisitionDisplayState acquisitionDisplayState = AcquisitionDisplayState.NoData;
 
     [ObservableProperty]
     private float voltageScale = 1f;
@@ -72,7 +105,6 @@ public partial class OscilloscopeViewModel : ObservableObject
     private bool isDataLive;
 
     [ObservableProperty]
-
     private bool _isAutoConnecting = false;
 
     public string TriggerLevelText
@@ -84,6 +116,7 @@ public partial class OscilloscopeViewModel : ObservableObject
                 TriggerLevel = parsed;
         }
     }
+
     public ChannelInfo SelectedTriggerChannel
     {
         get
@@ -92,22 +125,28 @@ public partial class OscilloscopeViewModel : ObservableObject
                 throw new InvalidOperationException("No channels available.");
 
             int safeIndex = Math.Clamp(TriggerChannel, 0, Channels.Count - 1);
-
             return Channels[safeIndex];
         }
     }
 
-    // Button text: shows the active sub-mode (50 Ω or plain)
+    // Computed Time/Div label for any continuous value (e.g. "250µs/div", "10ms/div")
+    public string TimeDivText => FormatTimeDivLabel(TimeDivSeconds);
+
+    public Color IncreaseTimeDivButtonBackground =>
+        TimeDivSeconds < TimeDivSteps[^1] - 1e-9f ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+
+    public Color DecreaseTimeDivButtonBackground =>
+        TimeDivSeconds > TimeDivSteps[0] + 1e-9f ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+
+    // Coupling buttons
     public string AcButtonText => Coupling == CouplingMode.AC_50 ? "AC 50Ω" : "AC";
     public string DcButtonText => Coupling == CouplingMode.DC_50 ? "DC 50Ω" : "DC";
-
-    // Button backgrounds: highlight the whole family (AC or DC), not just one variant
     public Color AcButtonBackground => Coupling is CouplingMode.AC or CouplingMode.AC_50
         ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color DcButtonBackground => Coupling is CouplingMode.DC or CouplingMode.DC_50
         ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
-    public Color RisingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Rising ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    public Color RisingEdgeButtonBackground  => TriggerEdgeMode == TriggerEdgeMode.Rising  ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color FallingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Falling ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
     public Color ReconfigButtonBackground => AppRes.Color("Accent");
@@ -131,14 +170,12 @@ public partial class OscilloscopeViewModel : ObservableObject
         _                      => AppRes.Color("OscControlBg")
     };
 
-    // 10 evenly spaced steps across the 0–1023 potentiometer range
     private static readonly ushort[] PotiSteps =
         Enumerable.Range(0, 10).Select(i => (ushort)Math.Round(i * 1023.0 / 9)).ToArray();
 
     public string Poti1Text => PotiSteps[Poti1Index].ToString();
     public string Poti2Text => PotiSteps[Poti2Index].ToString();
 
-    // Trigger engine properties
     [ObservableProperty]
     private AcquisitionMode acquisitionMode = AcquisitionMode.Stop;
 
@@ -151,21 +188,11 @@ public partial class OscilloscopeViewModel : ObservableObject
     [ObservableProperty]
     private int poti2Index = 0;
 
-    [ObservableProperty]
-    private bool isTriggered;
-
-    [ObservableProperty]
-    private int framesSinceLastTrigger;
-
-    // Events 
-    /// <summary>Raised when the display needs a redraw.</summary>
     public event Action? DisplayInvalidated;
 
     private OscilloscopeUdpService? _udpService;
-    private TriggerEngine? _triggerEngine;
+    private AcquisitionEngine? _acquisitionEngine;
 
-
-    // Constructor
     public OscilloscopeViewModel()
     {
         for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
@@ -173,7 +200,6 @@ public partial class OscilloscopeViewModel : ObservableObject
 
         TriggerChannel = 0;
 
-        // Subscribe to channel property changes (visibility and offset)
         foreach (var channel in Channels)
         {
             channel.PropertyChanged += (sender, args) =>
@@ -197,10 +223,7 @@ public partial class OscilloscopeViewModel : ObservableObject
         {
             Coupling = group switch
             {
-                // Tap DC family: if already on DC toggle to DC_50, and vice-versa;
-                //                coming from AC always lands on plain DC first.
                 "DC" => Coupling == CouplingMode.DC ? CouplingMode.DC_50 : CouplingMode.DC,
-                // Tap AC family: same symmetrical logic.
                 "AC" => Coupling == CouplingMode.AC ? CouplingMode.AC_50 : CouplingMode.AC,
                 _    => Coupling
             };
@@ -210,30 +233,75 @@ public partial class OscilloscopeViewModel : ObservableObject
             if (Enum.TryParse<TriggerEdgeMode>(triggerEdgeModeString ?? "Rising", true, out var triggerEdgeMode))
                 TriggerEdgeMode = triggerEdgeMode;
         });
-        ConnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
+        ConnectCommand    = new RelayCommand(async () => await ToggleConnectionAsync());
         DisconnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
-        CycleTriggerChannelCommand = new RelayCommand(CycleTriggerChannel);
+        CycleTriggerChannelCommand  = new RelayCommand(CycleTriggerChannel);
         CycleAcquisitionModeCommand = new RelayCommand(CycleAcquisitionMode);
-        ReconfigCommand = new RelayCommand(async () => await ExecuteReconfigAsync());
+        ReconfigCommand             = new RelayCommand(async () => await ExecuteReconfigAsync());
         IncreasePoti1Command = new RelayCommand(() => { if (Poti1Index < 9) Poti1Index++; });
         DecreasePoti1Command = new RelayCommand(() => { if (Poti1Index > 0) Poti1Index--; });
         IncreasePoti2Command = new RelayCommand(() => { if (Poti2Index < 9) Poti2Index++; });
         DecreasePoti2Command = new RelayCommand(() => { if (Poti2Index > 0) Poti2Index--; });
-        // Load saved preferences
+
+        IncreaseTimeDivCommand = new RelayCommand(() =>
+        {
+            IsTimeDivEntryVisible = false;
+            // Snap to the next predefined step above current value.
+            float next = TimeDivSteps.FirstOrDefault(s => s > TimeDivSeconds + 1e-9f);
+            if (next > 0f) TimeDivSeconds = next;
+        });
+        DecreaseTimeDivCommand = new RelayCommand(() =>
+        {
+            IsTimeDivEntryVisible = false;
+            // Snap to the next predefined step below current value.
+            float prev = TimeDivSteps.LastOrDefault(s => s < TimeDivSeconds - 1e-9f);
+            if (prev > 0f) TimeDivSeconds = prev;
+        });
+        ShowTimeDivEntryCommand = new RelayCommand(() =>
+        {
+            // Seed entry without the "/div" suffix so it's ready to edit.
+            TimeDivEntryText    = TimeDivText.Replace("/div", "");
+            IsTimeDivEntryVisible = true;
+        });
+        CommitTimeDivEntryCommand = new RelayCommand(() =>
+        {
+            float? parsed = ParseTimeDivEntry(TimeDivEntryText);
+            if (parsed.HasValue)
+                TimeDivSeconds = parsed.Value;
+            IsTimeDivEntryVisible = false;
+        });
+
         OscilloscopePort = Preferences.Get("oscilloscope_port", 12345);
 
-        // Kick off the initial connection now that all subscriptions are in place.
-        // The OscilloscopePort assignment above happens before this handler is wired,
-        // so the PropertyChanged-triggered path never fires on startup.
+        // Set initial display values
+        Display.TimeDivSeconds       = TimeDivSeconds;
+        Display.TriggerHorizPosition = TriggerHorizPosition;
+
         _ = AutoConnectAsync();
 
-        // Subscribe to property changes
         PropertyChanged += (sender, eventArgs) =>
         {
-            if (eventArgs.PropertyName == nameof(TimebaseX))
+            if (eventArgs.PropertyName == nameof(TimeDivSeconds))
             {
-                Display.TimebaseX = TimebaseX;
-                OnPropertyChanged(nameof(TimebaseXText));
+                OnPropertyChanged(nameof(TimeDivSliderLogValue));
+                OnPropertyChanged(nameof(TimeDivText));
+                OnPropertyChanged(nameof(IncreaseTimeDivButtonBackground));
+                OnPropertyChanged(nameof(DecreaseTimeDivButtonBackground));
+                Display.TimeDivSeconds = TimeDivSeconds;
+                Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(TriggerHorizPosition))
+            {
+                // Snap to the nearest grid division (0.1 = 1 div) so the triangle always
+                // lands exactly on a gridline regardless of slider thumb inset/precision.
+                float snapped = Math.Clamp(MathF.Round(TriggerHorizPosition * 100f) / 100f, 0f, 1f);
+                if (MathF.Abs(snapped - TriggerHorizPosition) > 1e-5f)
+                {
+                    TriggerHorizPosition = snapped; // re-fires handler with exact value
+                    return;
+                }
+                Display.TriggerHorizPosition = TriggerHorizPosition;
+                OnPropertyChanged(nameof(TriggerHorizPositionText));
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(VoltageScale))
@@ -245,26 +313,13 @@ public partial class OscilloscopeViewModel : ObservableObject
             else if (eventArgs.PropertyName == nameof(TriggerChannel))
             {
                 Device.TriggerChannel = TriggerChannel;
-
                 OnPropertyChanged(nameof(SelectedTriggerChannel));
-
-                if (_triggerEngine != null)
-                    _triggerEngine.Reset();
-
-                IsTriggered = false;
-
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(TriggerLevel))
             {
                 Device.TriggerValue = TriggerLevel;
-
                 OnPropertyChanged(nameof(TriggerLevelText));
-
-                if (_triggerEngine != null)
-                    _triggerEngine.Reset();
-
-                IsTriggered = false;
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(Coupling))
@@ -281,17 +336,15 @@ public partial class OscilloscopeViewModel : ObservableObject
                 Device.TriggerEdgeMode = TriggerEdgeMode;
                 OnPropertyChanged(nameof(RisingEdgeButtonBackground));
                 OnPropertyChanged(nameof(FallingEdgeButtonBackground));
-
-                // Reset trigger when edge mode changes
-                if (_triggerEngine != null)
-                    _triggerEngine.Reset();
-                IsTriggered = false;
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(AcquisitionMode))
             {
                 OnPropertyChanged(nameof(AcquisitionModeText));
                 OnPropertyChanged(nameof(AcquisitionModeBackground));
+                AcquisitionDisplayState = AcquisitionMode == AcquisitionMode.Run
+                    ? AcquisitionDisplayState.Searching
+                    : AcquisitionDisplayState.NoData;
             }
             else if (eventArgs.PropertyName == nameof(Poti1Index))
             {
@@ -307,33 +360,28 @@ public partial class OscilloscopeViewModel : ObservableObject
             }
             else if (eventArgs.PropertyName == nameof(OscilloscopePort))
             {
-                // Auto-connect when port changes
                 _ = AutoConnectAsync();
             }
         };
     }
 
-    // Public API
+    // -------------------------------------------------------------------------
+    // Connection lifecycle
+    // -------------------------------------------------------------------------
 
-    /// <summary>
-    /// Auto-connects when port changes. Prevents multiple simultaneous connection attempts.
-    /// </summary>
     private async Task AutoConnectAsync()
     {
         if (_isAutoConnecting)
             return;
 
         _isAutoConnecting = true;
-
         try
         {
-            // Disconnect first if already connected
             if (IsDataLive)
                 await DisconnectAsync();
-
             await ConnectAsync();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
         }
         finally
@@ -342,33 +390,20 @@ public partial class OscilloscopeViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Toggles the connection to the oscilloscope device.
-    /// If disconnected, attempts to connect. If connected, disconnects.
-    /// </summary>
     public async Task ToggleConnectionAsync()
     {
         if (IsDataLive)
-        {
             await DisconnectAsync();
-        }
         else
-        {
             await ConnectAsync();
-        }
     }
 
-    /// <summary>
-    /// Initiates a UDP connection to the oscilloscope device.
-    /// </summary>
     private async Task ConnectAsync()
     {
         try
         {
             await ConnectToOscilloscopeInternalAsync(OscilloscopePort);
             IsDataLive = false;
-
-            // Save to preferences for next launch
             Preferences.Set("oscilloscope_port", OscilloscopePort);
         }
         catch (Exception exception)
@@ -378,18 +413,12 @@ public partial class OscilloscopeViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Disconnects from the oscilloscope device.
-    /// </summary>
     private async Task DisconnectAsync()
     {
         try
         {
-            if (_triggerEngine != null)
-            {
-                _triggerEngine.Reset();
-                _triggerEngine = null;
-            }
+            _acquisitionEngine?.Reset();
+            _acquisitionEngine = null;
 
             if (_udpService != null)
             {
@@ -398,9 +427,8 @@ public partial class OscilloscopeViewModel : ObservableObject
                 _udpService = null;
             }
 
-            IsDataLive = false;
-            IsTriggered = false;
-            FramesSinceLastTrigger = 0;
+            IsDataLive              = false;
+            AcquisitionDisplayState = AcquisitionDisplayState.NoData;
         }
         catch (Exception exception)
         {
@@ -408,45 +436,57 @@ public partial class OscilloscopeViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Internal: Initiates UDP connection with event subscriptions.
-    /// </summary>
     private async Task ConnectToOscilloscopeInternalAsync(int port)
     {
         try
         {
-            // Initialize trigger engine
-            _triggerEngine = new TriggerEngine();
-            _triggerEngine.TriggeredFrameReady += frame => MainThread.BeginInvokeOnMainThread(() =>
+            ITriggerDetector detector = TriggerEdgeMode == TriggerEdgeMode.Rising
+                ? new RisingEdgeDetector()
+                : new FallingEdgeDetector();
+
+            _acquisitionEngine = new AcquisitionEngine(
+                channelCount:        ChannelCount,
+                sampleRateHz:        4096,
+                timeDivSeconds:      TimeDivSeconds,
+                triggerChannelIndex: TriggerChannel,
+                triggerLevel:        TriggerLevel,
+                detector:            detector);
+
+            _acquisitionEngine.ResultReady += result => MainThread.BeginInvokeOnMainThread(() =>
             {
-                IsTriggered = _triggerEngine.IsTriggered;
-                FramesSinceLastTrigger = _triggerEngine.FramesSinceLastTrigger;
-                LoadFrame(frame);
-                if (AcquisitionMode == AcquisitionMode.Single)
+                AcquisitionDisplayState = result.State;
+                LoadAcquisitionResult(result);
+
+                // Reconfigure engine with latest settings before the next cycle starts.
+                _acquisitionEngine?.Reconfigure(
+                    TimeDivSeconds,
+                    TriggerChannel,
+                    TriggerLevel,
+                    TriggerEdgeMode == TriggerEdgeMode.Rising
+                        ? new RisingEdgeDetector()
+                        : new FallingEdgeDetector());
+
+                if (AcquisitionMode == AcquisitionMode.Single
+                    && result.State == AcquisitionDisplayState.TriggerFound)
                     AcquisitionMode = AcquisitionMode.Stop;
             });
 
             _udpService = new OscilloscopeUdpService();
 
-            // Subscribe to frame events - gate by acquisition mode before feeding trigger engine
             _udpService.FrameReceived += frame => MainThread.BeginInvokeOnMainThread(() =>
             {
-                if (_triggerEngine == null || AcquisitionMode == AcquisitionMode.Stop)
+                if (_acquisitionEngine == null || AcquisitionMode == AcquisitionMode.Stop)
                     return;
-                _triggerEngine.ProcessFrame(frame, Device);
+                _acquisitionEngine.FeedSamples(frame);
             });
 
-            // Subscribe to data live status changes
             _udpService.DataLiveStatusChanged += isLive => MainThread.BeginInvokeOnMainThread(() =>
             {
                 IsDataLive = isLive;
-
-                // Reset trigger engine when data is not live
-                if (!isLive && _triggerEngine != null)
+                if (!isLive)
                 {
-                    _triggerEngine.Reset();
-                    IsTriggered = false;
-                    FramesSinceLastTrigger = 0;
+                    _acquisitionEngine?.Reset();
+                    AcquisitionDisplayState = AcquisitionDisplayState.NoData;
                 }
             });
 
@@ -454,10 +494,8 @@ public partial class OscilloscopeViewModel : ObservableObject
             {
                 await ErrorLogger.LogErrorAsync(errorMessage);
                 IsDataLive = false;
-                if (_triggerEngine != null)
-                {
-                    _triggerEngine.Reset();
-                }
+                _acquisitionEngine?.Reset();
+                AcquisitionDisplayState = AcquisitionDisplayState.NoData;
             });
 
             _udpService.Start(port);
@@ -469,18 +507,28 @@ public partial class OscilloscopeViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Loads frame data including sample rate information.
-    /// </summary>
-    public void LoadFrame(ReceivedFrame frame)
+    // -------------------------------------------------------------------------
+    // Data loading
+    // -------------------------------------------------------------------------
+
+    private void LoadAcquisitionResult(AcquisitionResult result)
     {
-        Data.LoadFrom(frame);
+        for (int ch = 0; ch < ChannelCount; ch++)
+        {
+            if (ch < result.DisplaySamples.Length)
+                Data[ch] = result.DisplaySamples[ch];
+        }
+        Data.RateHz                  = 4096;
+        Display.DisplayFromEnd       = result.DisplayFromEnd;
+        Display.TriggerPointIndex    = result.TriggerPointIndex;
+        Display.TriggerHorizPosition = TriggerHorizPosition;
         Invalidate();
     }
 
-    /// <summary>
-    /// Toggles the visibility of a channel.
-    /// </summary>
+    // -------------------------------------------------------------------------
+    // UI helpers
+    // -------------------------------------------------------------------------
+
     public void ToggleChannel(ChannelInfo channel)
     {
         channel.IsVisible = !channel.IsVisible;
@@ -488,10 +536,7 @@ public partial class OscilloscopeViewModel : ObservableObject
         Invalidate();
     }
 
-    /// <summary>Color resource keys for the drawable to look up.</summary>
     public string[] GetChannelColorKeys() => ChannelColorKeys;
-
-    // Private helpers
 
     private void Invalidate() => DisplayInvalidated?.Invoke();
 
@@ -499,9 +544,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     {
         if (Channels.Count == 0)
             return;
-
         TriggerChannel = (TriggerChannel + 1) % Channels.Count;
-
         OnPropertyChanged(nameof(SelectedTriggerChannel));
     }
 
@@ -525,8 +568,64 @@ public partial class OscilloscopeViewModel : ObservableObject
                 PotiSteps[Poti2Index],
                 Coupling);
         }
-        // Mark reconfig done regardless of whether the ACK arrived —
-        // the config packet was sent either way.
         IsReconfigDone = true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Time/Div helpers
+    // -------------------------------------------------------------------------
+
+    private static string FormatTimeDivLabel(float seconds)
+    {
+        if (seconds < 1e-3f)
+        {
+            int us = Math.Max(1, (int)MathF.Round(seconds * 1_000_000f));
+            return $"{us}µs/div";
+        }
+        if (seconds < 1f)
+        {
+            float ms = seconds * 1_000f;
+            // Show integer for clean values, one decimal otherwise (e.g. 1.5ms/div).
+            return MathF.Abs(ms - MathF.Round(ms)) < 0.05f
+                ? $"{(int)MathF.Round(ms)}ms/div"
+                : $"{ms:F1}ms/div";
+        }
+        return "1s/div";
+    }
+
+    /// <summary>
+    /// Parses a user-typed string like "100ms", "0.5s", "500us", "250".
+    /// Returns the clamped seconds value, or null on parse failure.
+    /// Plain numbers with no unit are treated as seconds.
+    /// </summary>
+    private static float? ParseTimeDivEntry(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        text = text.Trim().ToLowerInvariant().Replace(" ", "").Replace("/div", "");
+
+        float multiplier = 1f;
+        if (text.EndsWith("µs") || text.EndsWith("us"))
+        {
+            multiplier = 1e-6f;
+            text = text.TrimEnd('s').TrimEnd('u').TrimEnd('µ');
+        }
+        else if (text.EndsWith("ms"))
+        {
+            multiplier = 1e-3f;
+            text = text[..^2];
+        }
+        else if (text.EndsWith("s"))
+        {
+            multiplier = 1f;
+            text = text[..^1];
+        }
+
+        if (!float.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out float value))
+            return null;
+
+        return Math.Clamp(value * multiplier, 1e-6f, 1.0f);
     }
 }

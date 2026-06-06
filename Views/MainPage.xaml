@@ -22,10 +22,7 @@
                     StrokeThickness="5"
                     BackgroundColor="{StaticResource OscPanelBg}">
                 <Border.Stroke>
-                    <MultiBinding Converter="{StaticResource TriggerStateColorConverter}">
-                        <Binding Path="IsDataLive"/>
-                        <Binding Path="IsTriggered"/>
-                    </MultiBinding>
+                    <Binding Path="AcquisitionDisplayState" Converter="{StaticResource TriggerStateColorConverter}"/>
                 </Border.Stroke>
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="5"/>
@@ -69,13 +66,44 @@
                             BackgroundColor="{Binding ReconfigButtonBackground}"
                             Style="{StaticResource OscToggleButton}"/>
 
-                    <!-- Time/Div X -->
-                    <Label Text="Time/Div (X)" Style="{StaticResource OscSectionLabel}"/>
-                    <Slider Minimum="0.1" Maximum="5"
-                            Value="{Binding TimebaseX}"
+                    <!-- Time/Div -->
+                    <Label Text="Time/Div" Style="{StaticResource OscSectionLabel}"/>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                        <Button Text="&lt;"
+                                Command="{Binding DecreaseTimeDivCommand}"
+                                BackgroundColor="{Binding DecreaseTimeDivButtonBackground}"
+                                Style="{StaticResource OscToggleButton}"
+                                WidthRequest="44"/>
+                        <Grid Grid.Column="1">
+                            <Label Text="{Binding TimeDivText}"
+                                   Style="{StaticResource OscValueLabel}"
+                                   HorizontalOptions="Center"
+                                   VerticalOptions="Center"
+                                   IsVisible="{Binding IsTimeDivEntryVisible, Converter={StaticResource InvertedBoolConverter}}">
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding ShowTimeDivEntryCommand}"/>
+                                </Label.GestureRecognizers>
+                            </Label>
+                            <Entry x:Name="TimeDivEntry"
+                                   Text="{Binding TimeDivEntryText, Mode=TwoWay}"
+                                   IsVisible="{Binding IsTimeDivEntryVisible}"
+                                   ReturnCommand="{Binding CommitTimeDivEntryCommand}"
+                                   HorizontalOptions="Fill"
+                                   VerticalOptions="Center"
+                                   Keyboard="Default"
+                                   TextColor="{StaticResource OscControlText}"
+                                   BackgroundColor="{StaticResource OscControlBg}"/>
+                        </Grid>
+                        <Button Grid.Column="2"
+                                Text="&gt;"
+                                Command="{Binding IncreaseTimeDivCommand}"
+                                BackgroundColor="{Binding IncreaseTimeDivButtonBackground}"
+                                Style="{StaticResource OscToggleButton}"
+                                WidthRequest="44"/>
+                    </Grid>
+                    <Slider Minimum="-6" Maximum="0"
+                            Value="{Binding TimeDivSliderLogValue, Mode=TwoWay}"
                             Style="{StaticResource OscSlider}"/>
-                    <Label Text="{Binding TimebaseXText}"
-                           Style="{StaticResource OscValueLabel}"/>
 
                     <!-- Volt/Div Y -->
                     <Label Text="Volt/Div (Y)" Style="{StaticResource OscSectionLabel}"
@@ -174,6 +202,28 @@
                                          CommandParameter="Falling"
                                          BackgroundColor="{Binding FallingEdgeButtonBackground}"
                                          Style="{StaticResource OscToggleButton}"/>
+                            </Grid>
+
+                            <!-- Horizontal Trigger Position -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6"
+                                  Padding="0,2">
+                                <Label Text="H-Pos"
+                                       TextColor="{StaticResource OscControlText}"
+                                       FontSize="11"
+                                       VerticalOptions="Center"
+                                       WidthRequest="36"/>
+                                <Slider Grid.Column="1"
+                                        Minimum="0" Maximum="1"
+                                        Value="{Binding TriggerHorizPosition, Mode=TwoWay}"
+                                        Style="{StaticResource OscSlider}"
+                                        VerticalOptions="Center"/>
+                                <Label Grid.Column="2"
+                                       Text="{Binding TriggerHorizPositionText}"
+                                       TextColor="{StaticResource OscControlText}"
+                                       FontSize="11"
+                                       VerticalOptions="Center"
+                                       WidthRequest="32"
+                                       HorizontalTextAlignment="End"/>
                             </Grid>
                         </VerticalStackLayout>
                     </Border>

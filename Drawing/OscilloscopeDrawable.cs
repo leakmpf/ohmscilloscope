@@ -21,6 +21,7 @@ public class OscilloscopeDrawable(
 
         DrawGrid(canvas, dirtyRect);
         DrawTriggerLine(canvas, dirtyRect);
+        DrawTriggerPositionMarker(canvas, dirtyRect);
 
         for (int i = 0; i < data.ChannelCount; i++)
         {
@@ -87,10 +88,26 @@ public class OscilloscopeDrawable(
         float centerY = rect.Top + rect.Height / 2;
         float channelOffset = display.ChannelOffset[channelIndex] * rect.Height / 6;
 
-        int visibleSamples = Math.Min((int)(samples.Length / display.TimebaseX), samples.Length);
-        int startIndex = Math.Max(0, samples.Length - visibleSamples);
+        int rate = data.RateHz > 0 ? data.RateHz : 4096;
+        int visibleSamples = (int)(10.0 * display.TimeDivSeconds * rate);
+        visibleSamples = Math.Clamp(visibleSamples, 1, samples.Length);
 
-        for (int i = startIndex; i < samples.Length; i++)
+        int startIndex;
+        if (display.DisplayFromEnd)
+        {
+            // No-trigger: show most recent data, anchored at right edge.
+            startIndex = samples.Length - visibleSamples;
+        }
+        else
+        {
+            // Triggered: position the window so the trigger sits at TriggerHorizPosition.
+            int preTriggerView = (int)(display.TriggerHorizPosition * visibleSamples);
+            startIndex = display.TriggerPointIndex - preTriggerView;
+            startIndex = Math.Clamp(startIndex, 0, Math.Max(0, samples.Length - visibleSamples));
+        }
+
+        int endIndex = startIndex + visibleSamples;
+        for (int i = startIndex; i < endIndex; i++)
         {
             float t = (float)(i - startIndex) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
             float x = rect.Left + t * rect.Width;
@@ -104,5 +121,22 @@ public class OscilloscopeDrawable(
         }
 
         canvas.DrawPath(path);
+    }
+
+    private void DrawTriggerPositionMarker(ICanvas canvas, RectF rect)
+    {
+        float x = rect.Left + display.TriggerHorizPosition * rect.Width;
+        const float w = 6f;  // half-width of the triangle base
+        const float h = 9f;  // height of the triangle
+
+        // Downward-pointing filled triangle sitting on the top edge of the display
+        var path = new PathF();
+        path.MoveTo(x - w, rect.Top);
+        path.LineTo(x + w, rect.Top);
+        path.LineTo(x,     rect.Top + h);
+        path.Close();
+
+        canvas.FillColor = AppRes.Color("OscTrigger");
+        canvas.FillPath(path);
     }
 }

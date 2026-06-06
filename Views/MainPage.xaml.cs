@@ -27,6 +27,13 @@ public partial class MainPage : ContentPage
 
         _vm.DisplayInvalidated += () =>
             MainThread.BeginInvokeOnMainThread(() => OscilloscopeDisplay.Invalidate());
+
+        _vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(OscilloscopeViewModel.IsTimeDivEntryVisible)
+                && _vm.IsTimeDivEntryVisible)
+                MainThread.BeginInvokeOnMainThread(() => TimeDivEntry.Focus());
+        };
     }
 
     // Interaction logic moved to the ViewModel (commands & bindable properties).

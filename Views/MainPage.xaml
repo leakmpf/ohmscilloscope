@@ -59,7 +59,6 @@
                     <Button Text="{Binding AcquisitionModeText}"
                             Command="{Binding CycleAcquisitionModeCommand}"
                             BackgroundColor="{Binding AcquisitionModeBackground}"
-                            IsEnabled="{Binding IsReconfigDone}"
                             Style="{StaticResource OscToggleButton}"/>
                     <Button Text="RECONFIG"
                             Command="{Binding ReconfigCommand}"

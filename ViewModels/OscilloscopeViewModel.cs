@@ -550,6 +550,15 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     private void CycleAcquisitionMode()
     {
+        if (!IsReconfigDone)
+        {
+            _ = Application.Current?.MainPage?.DisplayAlert(
+                    "Action Required",
+                    "Press RECONFIG once before switching mode. RECONFIG might take a few seconds.",
+                    "OK");
+            return;
+        }
+
         AcquisitionMode = AcquisitionMode switch
         {
             AcquisitionMode.Stop   => AcquisitionMode.Run,

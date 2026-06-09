@@ -81,7 +81,7 @@ public class OscilloscopeUdpService : IDisposable
             // Convert ReceiveFrame (binary format) to ReceivedFrame (display format)
             var displayFrame = new ReceivedFrame
             {
-                Rate = 4096, // Default rate, adjust if needed
+                Rate = 500_000,
                 Samples = new[] { ConvertToFloat(frame.Channel0), ConvertToFloat(frame.Channel1) }
             };
 
@@ -175,7 +175,7 @@ public class OscilloscopeUdpService : IDisposable
     /// Config packet layout (little-endian, packed):
     ///   magic(4) + poti1(2) + poti2(2) + mux_flags(1) = 9 bytes
     /// </summary>
-    public async Task<bool> SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode coupling)
+    public async Task<bool> SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode ch1Coupling, CouplingMode ch2Coupling)
     {
         try
         {
@@ -184,9 +184,8 @@ public class OscilloscopeUdpService : IDisposable
             BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4, 2), poti1);
             BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), poti2);
             // CouplingMode values match firmware mux_mode_t directly (DC=0, DC_50=1, AC=2, AC_50=3).
-            // Same mode applied to both channels: bits[1:0] = CH1, bits[3:2] = CH2.
-            byte couplingBits = (byte)coupling;
-            packet[8] = (byte)(couplingBits | (couplingBits << 2));
+            // bits[1:0] = CH1, bits[3:2] = CH2.
+            packet[8] = (byte)((byte)ch1Coupling | ((byte)ch2Coupling << 2));
 
             // Bind to ConfigPort so our source port is 12346.
             // The ESP sees sender = our_ip:12346 and can reply to that same port.

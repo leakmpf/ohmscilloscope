@@ -13,6 +13,10 @@
 		either BOTH runtimes must be indicated or ONLY macatalyst-x64. -->
 		<!-- For example: <RuntimeIdentifiers>maccatalyst-x64;maccatalyst-arm64</RuntimeIdentifiers> -->
 
+		<!-- Redirect build artifacts outside OneDrive to prevent sync conflicts -->
+		<BaseIntermediateOutputPath>C:\BuildCache\ohmscilloscope\obj\</BaseIntermediateOutputPath>
+		<BaseOutputPath>C:\BuildCache\ohmscilloscope\bin\</BaseOutputPath>
+
 		<OutputType>Exe</OutputType>
 		<RootNamespace>ohmscilloscope</RootNamespace>
 		<UseMaui>true</UseMaui>
@@ -71,8 +75,5 @@
 	  </MauiXaml>
 	</ItemGroup>
 
-	<ItemGroup>
-	  <Folder Include="Resources\FrameData\" />
-	</ItemGroup>
 
 </Project>

@@ -37,17 +37,12 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     // Commands
     public ICommand ToggleChannelCommand { get; }
-    public ICommand SetCouplingCommand { get; }
     public ICommand SetTriggerEdgeCommand { get; }
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
     public ICommand CycleTriggerChannelCommand { get; }
     public ICommand CycleAcquisitionModeCommand { get; }
     public ICommand ReconfigCommand { get; }
-    public ICommand IncreasePoti1Command { get; }
-    public ICommand DecreasePoti1Command { get; }
-    public ICommand IncreasePoti2Command { get; }
-    public ICommand DecreasePoti2Command { get; }
     public ICommand IncreaseTimeDivCommand { get; }
     public ICommand DecreaseTimeDivCommand { get; }
     public ICommand ShowTimeDivEntryCommand { get; }
@@ -93,9 +88,6 @@ public partial class OscilloscopeViewModel : ObservableObject
     private float triggerLevel;
 
     [ObservableProperty]
-    private CouplingMode coupling = CouplingMode.DC;
-
-    [ObservableProperty]
     private TriggerEdgeMode triggerEdgeMode = TriggerEdgeMode.Rising;
 
     [ObservableProperty]
@@ -138,23 +130,10 @@ public partial class OscilloscopeViewModel : ObservableObject
     public Color DecreaseTimeDivButtonBackground =>
         TimeDivSeconds > TimeDivSteps[0] + 1e-9f ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
-    // Coupling buttons
-    public string AcButtonText => Coupling == CouplingMode.AC_50 ? "AC 50Ω" : "AC";
-    public string DcButtonText => Coupling == CouplingMode.DC_50 ? "DC 50Ω" : "DC";
-    public Color AcButtonBackground => Coupling is CouplingMode.AC or CouplingMode.AC_50
-        ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
-    public Color DcButtonBackground => Coupling is CouplingMode.DC or CouplingMode.DC_50
-        ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
-
     public Color RisingEdgeButtonBackground  => TriggerEdgeMode == TriggerEdgeMode.Rising  ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color FallingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Falling ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
     public Color ReconfigButtonBackground => AppRes.Color("Accent");
-
-    public Color IncreasePoti1ButtonBackground => Poti1Index < 9 ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
-    public Color DecreasePoti1ButtonBackground => Poti1Index > 0 ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
-    public Color IncreasePoti2ButtonBackground => Poti2Index < 9 ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
-    public Color DecreasePoti2ButtonBackground => Poti2Index > 0 ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
 
     public string AcquisitionModeText => AcquisitionMode switch
     {
@@ -170,23 +149,11 @@ public partial class OscilloscopeViewModel : ObservableObject
         _                      => AppRes.Color("OscControlBg")
     };
 
-    private static readonly ushort[] PotiSteps =
-        Enumerable.Range(0, 10).Select(i => (ushort)Math.Round(i * 1023.0 / 9)).ToArray();
-
-    public string Poti1Text => PotiSteps[Poti1Index].ToString();
-    public string Poti2Text => PotiSteps[Poti2Index].ToString();
-
     [ObservableProperty]
     private AcquisitionMode acquisitionMode = AcquisitionMode.Stop;
 
     [ObservableProperty]
     private bool isReconfigDone = false;
-
-    [ObservableProperty]
-    private int poti1Index = 0;
-
-    [ObservableProperty]
-    private int poti2Index = 0;
 
     public event Action? DisplayInvalidated;
 
@@ -214,20 +181,16 @@ public partial class OscilloscopeViewModel : ObservableObject
                     Display.ChannelOffset[channel.Index] = channel.PositionOffset;
                     Invalidate();
                 }
+                else if (args.PropertyName == nameof(ChannelInfo.Coupling))
+                {
+                    if (channel.Index == 0) Device.Coupling = channel.Coupling;
+                    Invalidate();
+                }
             };
         }
 
         // Commands
         ToggleChannelCommand = new RelayCommand<ChannelInfo>(channel => { if (channel is not null) ToggleChannel(channel); });
-        SetCouplingCommand = new RelayCommand<string>(group =>
-        {
-            Coupling = group switch
-            {
-                "DC" => Coupling == CouplingMode.DC ? CouplingMode.DC_50 : CouplingMode.DC,
-                "AC" => Coupling == CouplingMode.AC ? CouplingMode.AC_50 : CouplingMode.AC,
-                _    => Coupling
-            };
-        });
         SetTriggerEdgeCommand = new RelayCommand<string>(triggerEdgeModeString =>
         {
             if (Enum.TryParse<TriggerEdgeMode>(triggerEdgeModeString ?? "Rising", true, out var triggerEdgeMode))
@@ -238,10 +201,6 @@ public partial class OscilloscopeViewModel : ObservableObject
         CycleTriggerChannelCommand  = new RelayCommand(CycleTriggerChannel);
         CycleAcquisitionModeCommand = new RelayCommand(CycleAcquisitionMode);
         ReconfigCommand             = new RelayCommand(async () => await ExecuteReconfigAsync());
-        IncreasePoti1Command = new RelayCommand(() => { if (Poti1Index < 9) Poti1Index++; });
-        DecreasePoti1Command = new RelayCommand(() => { if (Poti1Index > 0) Poti1Index--; });
-        IncreasePoti2Command = new RelayCommand(() => { if (Poti2Index < 9) Poti2Index++; });
-        DecreasePoti2Command = new RelayCommand(() => { if (Poti2Index > 0) Poti2Index--; });
 
         IncreaseTimeDivCommand = new RelayCommand(() =>
         {
@@ -322,15 +281,6 @@ public partial class OscilloscopeViewModel : ObservableObject
                 OnPropertyChanged(nameof(TriggerLevelText));
                 Invalidate();
             }
-            else if (eventArgs.PropertyName == nameof(Coupling))
-            {
-                Device.Coupling = Coupling;
-                OnPropertyChanged(nameof(AcButtonBackground));
-                OnPropertyChanged(nameof(DcButtonBackground));
-                OnPropertyChanged(nameof(AcButtonText));
-                OnPropertyChanged(nameof(DcButtonText));
-                Invalidate();
-            }
             else if (eventArgs.PropertyName == nameof(TriggerEdgeMode))
             {
                 Device.TriggerEdgeMode = TriggerEdgeMode;
@@ -345,18 +295,6 @@ public partial class OscilloscopeViewModel : ObservableObject
                 AcquisitionDisplayState = AcquisitionMode == AcquisitionMode.Run
                     ? AcquisitionDisplayState.Searching
                     : AcquisitionDisplayState.NoData;
-            }
-            else if (eventArgs.PropertyName == nameof(Poti1Index))
-            {
-                OnPropertyChanged(nameof(Poti1Text));
-                OnPropertyChanged(nameof(IncreasePoti1ButtonBackground));
-                OnPropertyChanged(nameof(DecreasePoti1ButtonBackground));
-            }
-            else if (eventArgs.PropertyName == nameof(Poti2Index))
-            {
-                OnPropertyChanged(nameof(Poti2Text));
-                OnPropertyChanged(nameof(IncreasePoti2ButtonBackground));
-                OnPropertyChanged(nameof(DecreasePoti2ButtonBackground));
             }
             else if (eventArgs.PropertyName == nameof(OscilloscopePort))
             {
@@ -446,7 +384,7 @@ public partial class OscilloscopeViewModel : ObservableObject
 
             _acquisitionEngine = new AcquisitionEngine(
                 channelCount:        ChannelCount,
-                sampleRateHz:        4096,
+                sampleRateHz:        500_000,
                 timeDivSeconds:      TimeDivSeconds,
                 triggerChannelIndex: TriggerChannel,
                 triggerLevel:        TriggerLevel,
@@ -518,7 +456,7 @@ public partial class OscilloscopeViewModel : ObservableObject
             if (ch < result.DisplaySamples.Length)
                 Data[ch] = result.DisplaySamples[ch];
         }
-        Data.RateHz                  = 4096;
+        Data.RateHz                  = 500_000;
         Display.DisplayFromEnd       = result.DisplayFromEnd;
         Display.TriggerPointIndex    = result.TriggerPointIndex;
         Display.TriggerHorizPosition = TriggerHorizPosition;
@@ -573,9 +511,10 @@ public partial class OscilloscopeViewModel : ObservableObject
         if (_udpService != null)
         {
             await _udpService.SendConfigAndWaitAckAsync(
-                PotiSteps[Poti1Index],
-                PotiSteps[Poti2Index],
-                Coupling);
+                Channels[0].GainValue,
+                Channels[1].GainValue,
+                Channels[0].Coupling,
+                Channels[1].Coupling);
         }
         IsReconfigDone = true;
     }

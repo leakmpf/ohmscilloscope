@@ -27,7 +27,6 @@ public class AcquisitionEngine
 
     // --- Computed buffer dimensions (recalculated on Reconfigure) ---
     private int _bufSize;             // pre / search / post buffer length (100 divs, capped at 5 s)
-    private int _preTriggerDisplay;   // samples to prepend from pre-buffer (2 divs)
 
     // --- Buffers ---
     private float[][] _preBuffer   = [];  // circular ring buffer [ch][sample]
@@ -360,9 +359,7 @@ public class AcquisitionEngine
         int candidate  = (int)(100.0 * _timeDivSeconds * _sampleRateHz);
         int maxAllowed = 5 * (_sampleRateHz > 0 ? _sampleRateHz : 4096);
 
-        _bufSize            = Math.Max(128, Math.Min(candidate, maxAllowed));
-        _preTriggerDisplay  = Math.Max(1, (int)(2.0 * _timeDivSeconds * (_sampleRateHz > 0 ? _sampleRateHz : 4096)));
-        _preTriggerDisplay  = Math.Min(_preTriggerDisplay, _bufSize);
+        _bufSize = Math.Max(128, Math.Min(candidate, maxAllowed));
     }
 
     private void AllocateBuffers()

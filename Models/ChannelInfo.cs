@@ -10,9 +10,14 @@ public class ChannelInfo : INotifyPropertyChanged
     private static readonly ushort[] GainSteps =
         Enumerable.Range(0, 10).Select(i => (ushort)Math.Round(i * 1023.0 / 9)).ToArray();
 
+    // Discrete display-side Volt/Div steps in V/div (never sent to hardware).
+    // Default index 3 = 0.5 V/div: VREF (2.5 V) fills exactly ±5 divisions (full display).
+    private static readonly float[] VoltDivSteps = [0.05f, 0.1f, 0.2f, 0.5f, 1.0f, 2.0f];
+
     private bool _isVisible = true;
     private float _positionOffset;
     private int _gainIndex;
+    private int _voltDivIndex = 3; // default 1.0x
     private CouplingMode _coupling = CouplingMode.DC;
 
     public int Index { get; }
@@ -36,6 +41,10 @@ public class ChannelInfo : INotifyPropertyChanged
             ch?.Invoke(this, new PropertyChangedEventArgs(nameof(DcButtonBackground)));
             ch?.Invoke(this, new PropertyChangedEventArgs(nameof(AcButtonTextColor)));
             ch?.Invoke(this, new PropertyChangedEventArgs(nameof(DcButtonTextColor)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(IncreaseVoltDivButtonBackground)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(DecreaseVoltDivButtonBackground)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(IncreaseVoltDivButtonTextColor)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(DecreaseVoltDivButtonTextColor)));
         }
     }
 
@@ -77,6 +86,34 @@ public class ChannelInfo : INotifyPropertyChanged
     public Color IncreaseGainButtonTextColor  => IsVisible && GainIndex < 9 ? Colors.Black : AppRes.Color("OscControlText");
     public Color DecreaseGainButtonTextColor  => IsVisible && GainIndex > 0 ? Colors.Black : AppRes.Color("OscControlText");
 
+    public int VoltDivIndex
+    {
+        get => _voltDivIndex;
+        set
+        {
+            if (_voltDivIndex == value) return;
+            _voltDivIndex = value;
+            var ch = PropertyChanged;
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(VoltDivIndex)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(VoltDivScale)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(VoltDivText)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(IncreaseVoltDivButtonBackground)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(DecreaseVoltDivButtonBackground)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(IncreaseVoltDivButtonTextColor)));
+            ch?.Invoke(this, new PropertyChangedEventArgs(nameof(DecreaseVoltDivButtonTextColor)));
+        }
+    }
+
+    public float VoltDivScale => VoltDivSteps[_voltDivIndex];
+    public string VoltDivText  => VoltDivScale < 1f
+        ? $"{(int)MathF.Round(VoltDivScale * 1000f)}mV/div"
+        : $"{(int)VoltDivScale}V/div";
+
+    public Color IncreaseVoltDivButtonBackground => IsVisible && _voltDivIndex < VoltDivSteps.Length - 1 ? DisplayColor : AppRes.Color("OscControlBg");
+    public Color DecreaseVoltDivButtonBackground => IsVisible && _voltDivIndex > 0                       ? DisplayColor : AppRes.Color("OscControlBg");
+    public Color IncreaseVoltDivButtonTextColor  => IsVisible && _voltDivIndex < VoltDivSteps.Length - 1 ? Colors.Black : AppRes.Color("OscControlText");
+    public Color DecreaseVoltDivButtonTextColor  => IsVisible && _voltDivIndex > 0                       ? Colors.Black : AppRes.Color("OscControlText");
+
     public CouplingMode Coupling
     {
         get => _coupling;
@@ -110,6 +147,8 @@ public class ChannelInfo : INotifyPropertyChanged
     public ICommand IncreaseGainCommand { get; }
     public ICommand DecreaseGainCommand { get; }
     public ICommand SetCouplingCommand { get; }
+    public ICommand IncreaseVoltDivCommand { get; }
+    public ICommand DecreaseVoltDivCommand { get; }
 
     public ChannelInfo(int index, Color color)
     {
@@ -119,6 +158,8 @@ public class ChannelInfo : INotifyPropertyChanged
 
         IncreaseGainCommand = new RelayCommand(() => { if (GainIndex < 9) GainIndex++; });
         DecreaseGainCommand = new RelayCommand(() => { if (GainIndex > 0) GainIndex--; });
+        IncreaseVoltDivCommand = new RelayCommand(() => { if (_voltDivIndex < VoltDivSteps.Length - 1) VoltDivIndex++; });
+        DecreaseVoltDivCommand = new RelayCommand(() => { if (_voltDivIndex > 0) VoltDivIndex--; });
         SetCouplingCommand = new RelayCommand<string>(group =>
         {
             Coupling = group switch

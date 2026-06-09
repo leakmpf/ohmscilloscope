@@ -104,15 +104,6 @@
                             Value="{Binding TimeDivSliderLogValue, Mode=TwoWay}"
                             Style="{StaticResource OscSlider}"/>
 
-                    <!-- Volt/Div Y -->
-                    <Label Text="Volt/Div (Y)" Style="{StaticResource OscSectionLabel}"
-                           Margin="0,15,0,0"/>
-                    <Slider Minimum="0.1" Maximum="5"
-                            Value="{Binding VoltageScale}"
-                            Style="{StaticResource OscSlider}"/>
-                    <Label Text="{Binding VoltageScaleText}"
-                           Style="{StaticResource OscValueLabel}"/>
-
                     <!-- Trigger -->
                     <Label Text="Trigger" Style="{StaticResource OscSectionLabel}"
                            Margin="0,15,0,0"/>
@@ -330,6 +321,29 @@
                                                     Command="{Binding IncreaseGainCommand}"
                                                     BackgroundColor="{Binding IncreaseGainButtonBackground}"
                                                     TextColor="{Binding IncreaseGainButtonTextColor}"
+                                                    Style="{StaticResource OscToggleButton}"
+                                                    WidthRequest="44"/>
+                                        </Grid>
+
+                                        <!-- Volt/Div -->
+                                        <Label Text="Volt/Div" Style="{StaticResource OscSectionLabel}"/>
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                                            <Button Text="&lt;"
+                                                    Command="{Binding DecreaseVoltDivCommand}"
+                                                    BackgroundColor="{Binding DecreaseVoltDivButtonBackground}"
+                                                    TextColor="{Binding DecreaseVoltDivButtonTextColor}"
+                                                    Style="{StaticResource OscToggleButton}"
+                                                    WidthRequest="44"/>
+                                            <Label Grid.Column="1"
+                                                   Text="{Binding VoltDivText}"
+                                                   Style="{StaticResource OscValueLabel}"
+                                                   HorizontalOptions="Center"
+                                                   VerticalOptions="Center"/>
+                                            <Button Grid.Column="2"
+                                                    Text="&gt;"
+                                                    Command="{Binding IncreaseVoltDivCommand}"
+                                                    BackgroundColor="{Binding IncreaseVoltDivButtonBackground}"
+                                                    TextColor="{Binding IncreaseVoltDivButtonTextColor}"
                                                     Style="{StaticResource OscToggleButton}"
                                                     WidthRequest="44"/>
                                         </Grid>

@@ -77,11 +77,6 @@ public partial class OscilloscopeViewModel : ObservableObject
     private AcquisitionDisplayState acquisitionDisplayState = AcquisitionDisplayState.NoData;
 
     [ObservableProperty]
-    private float voltageScale = 1f;
-
-    public string VoltageScaleText => $"{VoltageScale:F1}x";
-
-    [ObservableProperty]
     private int triggerChannel;
 
     [ObservableProperty]
@@ -181,6 +176,11 @@ public partial class OscilloscopeViewModel : ObservableObject
                     Display.ChannelOffset[channel.Index] = channel.PositionOffset;
                     Invalidate();
                 }
+                else if (args.PropertyName == nameof(ChannelInfo.VoltDivScale))
+                {
+                    Display.ChannelVoltScale[channel.Index] = channel.VoltDivScale;
+                    Invalidate();
+                }
                 else if (args.PropertyName == nameof(ChannelInfo.Coupling))
                 {
                     if (channel.Index == 0) Device.Coupling = channel.Coupling;
@@ -235,6 +235,8 @@ public partial class OscilloscopeViewModel : ObservableObject
         // Set initial display values
         Display.TimeDivSeconds       = TimeDivSeconds;
         Display.TriggerHorizPosition = TriggerHorizPosition;
+        for (int i = 0; i < ChannelCount; i++)
+            Display.ChannelVoltScale[i] = Channels[i].VoltDivScale;
 
         _ = AutoConnectAsync();
 
@@ -261,12 +263,6 @@ public partial class OscilloscopeViewModel : ObservableObject
                 }
                 Display.TriggerHorizPosition = TriggerHorizPosition;
                 OnPropertyChanged(nameof(TriggerHorizPositionText));
-                Invalidate();
-            }
-            else if (eventArgs.PropertyName == nameof(VoltageScale))
-            {
-                Display.TimebaseY = VoltageScale;
-                OnPropertyChanged(nameof(VoltageScaleText));
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(TriggerChannel))
@@ -384,7 +380,7 @@ public partial class OscilloscopeViewModel : ObservableObject
 
             _acquisitionEngine = new AcquisitionEngine(
                 channelCount:        ChannelCount,
-                sampleRateHz:        500_000,
+                sampleRateHz:        OscilloscopeUdpService.SampleRateHz,
                 timeDivSeconds:      TimeDivSeconds,
                 triggerChannelIndex: TriggerChannel,
                 triggerLevel:        TriggerLevel,
@@ -456,7 +452,7 @@ public partial class OscilloscopeViewModel : ObservableObject
             if (ch < result.DisplaySamples.Length)
                 Data[ch] = result.DisplaySamples[ch];
         }
-        Data.RateHz                  = 500_000;
+        Data.RateHz                  = OscilloscopeUdpService.SampleRateHz;
         Display.DisplayFromEnd       = result.DisplayFromEnd;
         Display.TriggerPointIndex    = result.TriggerPointIndex;
         Display.TriggerHorizPosition = TriggerHorizPosition;

@@ -81,7 +81,7 @@ public class OscilloscopeUdpService : IDisposable
             // Convert ReceiveFrame (binary format) to ReceivedFrame (display format)
             var displayFrame = new ReceivedFrame
             {
-                Rate = 500_000,
+                Rate = SampleRateHz,
                 Samples = new[] { ConvertToFloat(frame.Channel0), ConvertToFloat(frame.Channel1) }
             };
 
@@ -100,11 +100,13 @@ public class OscilloscopeUdpService : IDisposable
     }
 
     /// <summary>
-    /// Converts signed short samples to float for display.
+    /// Converts 14-bit offset-binary ADC samples to normalised float values.
+    /// Input range 0–16383 maps to output −1.0 … +1.0,
+    /// where 0.0 = 0 V (ADC mid-scale, code 8192).
     /// </summary>
     private static float[] ConvertToFloat(short[] samples)
     {
-        return samples.Select(s => (float)s / 32768f).ToArray();
+        return samples.Select(s => (s - AdcMidCode) / AdcHalfRange).ToArray();
     }
 
     /// <summary>
@@ -152,6 +154,13 @@ public class OscilloscopeUdpService : IDisposable
             // Expected when stopping
         }
     }
+
+    public const int SampleRateHz = 333_333;
+
+    // ADS7853: 14-bit offset-binary output, 2.5 V internal reference.
+    // Code 0 = −VREF, code 8192 = 0 V (mid-scale), code 16383 = +VREF.
+    private const float AdcMidCode   = 8192f;   // 2^13 — offset-binary midpoint (0 V)
+    private const float AdcHalfRange = 8192f;   // half of 14-bit full-scale
 
     private const string EspIp = "192.168.4.1";
     private const int ConfigPort = 12346;

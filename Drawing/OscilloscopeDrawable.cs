@@ -6,7 +6,7 @@ namespace ohmscilloscope.Drawing;
 
 /// <summary>
 /// Renders the oscilloscope display.
-/// Reads all state from the supplied models � owns no state itself.
+/// Reads all state from the supplied models — owns no state itself.
 /// </summary>
 public class OscilloscopeDrawable(
     ChannelData data,
@@ -14,6 +14,9 @@ public class OscilloscopeDrawable(
     DisplaySettings display,
     string[] channelColorKeys) : IDrawable
 {
+    /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±VRef.</summary>
+    private const float VRef = 2.5f;
+
     public void Draw(ICanvas canvas, RectF dirtyRect)
     {
         canvas.FillColor = AppRes.Color("OscDisplayBg");
@@ -64,8 +67,10 @@ public class OscilloscopeDrawable(
         int triggerChannelIndex = Math.Clamp(device.TriggerChannel, 0, data.ChannelCount - 1);
         float channelOffset = display.ChannelOffset[triggerChannelIndex] * rect.Height / 6;
 
-        // Calculate trigger Y position with channel offset applied
-        float triggerY = centerY - (device.TriggerValue * display.TimebaseY * rect.Height / 6) - channelOffset;
+        // TriggerValue is in normalised ADC units (same scale as samples: ±1.0 = ±VRef).
+        // pixel_offset = triggerValue × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
+        float triggerVoltScale = VRef / display.ChannelVoltScale[triggerChannelIndex];
+        float triggerY = centerY - (device.TriggerValue * triggerVoltScale * rect.Height / 10f) - channelOffset;
 
         canvas.StrokeColor = triggerColor;
         canvas.StrokeSize = 1;
@@ -106,12 +111,15 @@ public class OscilloscopeDrawable(
             startIndex = Math.Clamp(startIndex, 0, Math.Max(0, samples.Length - visibleSamples));
         }
 
+        // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
+        float voltScale = VRef / display.ChannelVoltScale[channelIndex];
+
         int endIndex = startIndex + visibleSamples;
         for (int i = startIndex; i < endIndex; i++)
         {
             float t = (float)(i - startIndex) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
             float x = rect.Left + t * rect.Width;
-            float y = centerY - (samples[i] * display.TimebaseY * rect.Height / 6) - channelOffset;
+            float y = centerY - (samples[i] * voltScale * rect.Height / 10f) - channelOffset;
             y = Math.Clamp(y, rect.Top, rect.Bottom);
 
             if (i == startIndex)

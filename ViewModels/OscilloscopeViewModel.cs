@@ -452,10 +452,11 @@ public partial class OscilloscopeViewModel : ObservableObject
             if (ch < result.DisplaySamples.Length)
                 Data[ch] = result.DisplaySamples[ch];
         }
-        Data.RateHz                  = OscilloscopeUdpService.SampleRateHz;
-        Display.DisplayFromEnd       = result.DisplayFromEnd;
-        Display.TriggerPointIndex    = result.TriggerPointIndex;
-        Display.TriggerHorizPosition = TriggerHorizPosition;
+        Data.RateHz                     = OscilloscopeUdpService.SampleRateHz;
+        Display.DisplayFromEnd          = result.DisplayFromEnd;
+        Display.TriggerPointIndex       = result.TriggerPointIndex;
+        Display.TriggerSubSampleOffset  = result.TriggerSubSampleOffset;
+        Display.TriggerHorizPosition    = TriggerHorizPosition;
         Invalidate();
     }
 

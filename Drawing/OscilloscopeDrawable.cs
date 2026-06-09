@@ -114,10 +114,15 @@ public class OscilloscopeDrawable(
         // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
         float voltScale = VRef / display.ChannelVoltScale[channelIndex];
 
+        // In triggered mode, shift the waveform right by the sub-sample offset so the
+        // interpolated threshold crossing lands exactly on the H-Pos grid line rather than
+        // the first discrete sample above the trigger level (which is always slightly positive).
+        float subSampleShift = display.DisplayFromEnd ? 0f : display.TriggerSubSampleOffset;
+
         int endIndex = startIndex + visibleSamples;
         for (int i = startIndex; i < endIndex; i++)
         {
-            float t = (float)(i - startIndex) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
+            float t = (float)(i - startIndex + subSampleShift) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
             float x = rect.Left + t * rect.Width;
             float y = centerY - (samples[i] * voltScale * rect.Height / 10f) - channelOffset;
             y = Math.Clamp(y, rect.Top, rect.Bottom);

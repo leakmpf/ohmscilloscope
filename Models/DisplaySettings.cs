@@ -14,6 +14,10 @@ public class DisplaySettings
     public float TriggerHorizPosition { get; set; } = 0.5f;
     // Sample index in ChannelData where the trigger event is (used with TriggerHorizPosition)
     public int TriggerPointIndex { get; set; } = -1;
+
+    // Sub-sample fractional offset [0, 1) — see AcquisitionResult.TriggerSubSampleOffset.
+    // Zero when DisplayFromEnd (no-trigger) or when crossing lands exactly on a sample.
+    public float TriggerSubSampleOffset { get; set; }
     public bool[] ChannelVisible { get; }
     public float[] ChannelOffset { get; }
 

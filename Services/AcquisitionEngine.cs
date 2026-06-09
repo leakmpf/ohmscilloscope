@@ -44,6 +44,9 @@ public class AcquisitionEngine
 
     private AcquisitionPhase _phase;
 
+    // Fractional sample offset computed at trigger time (see AcquisitionResult.TriggerSubSampleOffset).
+    private float _triggerSubSampleOffset;
+
     public event Action<AcquisitionResult>? ResultReady;
 
     private enum AcquisitionPhase { PreFilling, Searching, PostCapture }
@@ -205,6 +208,17 @@ public class AcquisitionEngine
 
             if (edgeIdx >= 0)
             {
+                // Sub-sample interpolation: find the fractional position of the exact
+                // threshold crossing within the (prev → currentSample) step.
+                //   crossingFraction = |currentSample − level| / |currentSample − prev|
+                // That fraction tells us how far (in samples) before TriggerPointIndex the
+                // crossing actually occurred, so the renderer can shift the waveform right
+                // by exactly that amount to place the crossing on the H-Pos line.
+                float stepSize = MathF.Abs(currentSample - prev);
+                _triggerSubSampleOffset = stepSize > 1e-9f
+                    ? Math.Clamp(MathF.Abs(currentSample - _triggerLevel) / stepSize, 0f, 1f)
+                    : 0f;
+
                 // Trigger found. Transition to PostCapture.
                 _postFillCount = 0;
                 _phase = AcquisitionPhase.PostCapture;
@@ -304,10 +318,11 @@ public class AcquisitionEngine
 
         ResultReady?.Invoke(new AcquisitionResult
         {
-            State             = AcquisitionDisplayState.TriggerFound,
-            DisplaySamples    = samples,
-            DisplayFromEnd    = false,
-            TriggerPointIndex = preCount + searchCount - 1  // exact trigger sample index
+            State                   = AcquisitionDisplayState.TriggerFound,
+            DisplaySamples          = samples,
+            DisplayFromEnd          = false,
+            TriggerPointIndex       = preCount + searchCount - 1,  // exact trigger sample index
+            TriggerSubSampleOffset  = _triggerSubSampleOffset
         });
     }
 

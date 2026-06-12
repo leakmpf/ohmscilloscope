@@ -176,9 +176,9 @@ public partial class OscilloscopeViewModel : ObservableObject
                     Display.ChannelOffset[channel.Index] = channel.PositionOffset;
                     Invalidate();
                 }
-                else if (args.PropertyName == nameof(ChannelInfo.VoltDivScale))
+                else if (args.PropertyName == nameof(ChannelInfo.VoltDivVolts))
                 {
-                    Display.ChannelVoltScale[channel.Index] = channel.VoltDivScale;
+                    Display.ChannelVoltScale[channel.Index] = channel.VoltDivVolts;
                     Invalidate();
                 }
                 else if (args.PropertyName == nameof(ChannelInfo.Coupling))
@@ -236,7 +236,7 @@ public partial class OscilloscopeViewModel : ObservableObject
         Display.TimeDivSeconds       = TimeDivSeconds;
         Display.TriggerHorizPosition = TriggerHorizPosition;
         for (int i = 0; i < ChannelCount; i++)
-            Display.ChannelVoltScale[i] = Channels[i].VoltDivScale;
+            Display.ChannelVoltScale[i] = Channels[i].VoltDivVolts;
 
         _ = AutoConnectAsync();
 
@@ -531,9 +531,11 @@ public partial class OscilloscopeViewModel : ObservableObject
         {
             float ms = seconds * 1_000f;
             // Show integer for clean values, one decimal otherwise (e.g. 1.5ms/div).
+            // Invariant format so the label round-trips through ParseTimeDivEntry
+            // regardless of the OS decimal separator.
             return MathF.Abs(ms - MathF.Round(ms)) < 0.05f
                 ? $"{(int)MathF.Round(ms)}ms/div"
-                : $"{ms:F1}ms/div";
+                : $"{ms.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}ms/div";
         }
         return "1s/div";
     }
@@ -548,7 +550,8 @@ public partial class OscilloscopeViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(text))
             return null;
 
-        text = text.Trim().ToLowerInvariant().Replace(" ", "").Replace("/div", "");
+        // Accept ',' as decimal separator (comma-decimal keyboards/numpads).
+        text = text.Trim().ToLowerInvariant().Replace(" ", "").Replace("/div", "").Replace(',', '.');
 
         float multiplier = 1f;
         if (text.EndsWith("µs") || text.EndsWith("us"))

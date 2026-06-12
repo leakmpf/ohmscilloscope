@@ -4,6 +4,7 @@
              xmlns:vm="clr-namespace:ohmscilloscope.ViewModels"
              xmlns:models="clr-namespace:ohmscilloscope.Models"
              xmlns:conv="clr-namespace:ohmscilloscope.Converters"
+             xmlns:helpers="clr-namespace:ohmscilloscope.Helpers"
              x:Class="ohmscilloscope.Views.MainPage"
              x:Name="Root"
              x:DataType="vm:OscilloscopeViewModel"
@@ -83,15 +84,18 @@
                                     <TapGestureRecognizer Command="{Binding ShowTimeDivEntryCommand}"/>
                                 </Label.GestureRecognizers>
                             </Label>
-                            <Entry x:Name="TimeDivEntry"
-                                   Text="{Binding TimeDivEntryText, Mode=TwoWay}"
+                            <Entry Text="{Binding TimeDivEntryText, Mode=TwoWay}"
                                    IsVisible="{Binding IsTimeDivEntryVisible}"
                                    ReturnCommand="{Binding CommitTimeDivEntryCommand}"
                                    HorizontalOptions="Fill"
                                    VerticalOptions="Center"
                                    Keyboard="Default"
                                    TextColor="{StaticResource OscControlText}"
-                                   BackgroundColor="{StaticResource OscControlBg}"/>
+                                   BackgroundColor="{StaticResource OscControlBg}">
+                                <Entry.Behaviors>
+                                    <helpers:FocusOnVisibleBehavior/>
+                                </Entry.Behaviors>
+                            </Entry>
                         </Grid>
                         <Button Grid.Column="2"
                                 Text="&gt;"
@@ -155,29 +159,14 @@
                                     </Label>
                                 </Border>
 
-                                <!-- Trigger Level Slider -->
+                                <!-- Trigger Level Slider: accent-colored like the edge
+                                     buttons and H-Pos, independent of the trigger channel -->
                                 <Slider Grid.Column="1"
                                     Minimum="-3"
                                     Maximum="3"
                                     Value="{Binding TriggerLevel, Mode=TwoWay}"
                                     VerticalOptions="Center"
-                                    Style="{StaticResource OscSlider}">
-
-                                    <Slider.ThumbColor>
-                                        <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
-                                            <Binding Path="SelectedTriggerChannel.IsVisible"/>
-                                            <Binding Path="SelectedTriggerChannel.DisplayColor"/>
-                                        </MultiBinding>
-                                    </Slider.ThumbColor>
-
-                                    <Slider.MinimumTrackColor>
-                                        <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
-                                            <Binding Path="SelectedTriggerChannel.IsVisible"/>
-                                            <Binding Path="SelectedTriggerChannel.DisplayColor"/>
-                                        </MultiBinding>
-                                    </Slider.MinimumTrackColor>
-
-                                </Slider>
+                                    Style="{StaticResource OscSlider}"/>
                             </Grid>
 
                             <!-- Trigger Edge Mode -->
@@ -334,11 +323,29 @@
                                                     TextColor="{Binding DecreaseVoltDivButtonTextColor}"
                                                     Style="{StaticResource OscToggleButton}"
                                                     WidthRequest="44"/>
-                                            <Label Grid.Column="1"
-                                                   Text="{Binding VoltDivText}"
-                                                   Style="{StaticResource OscValueLabel}"
-                                                   HorizontalOptions="Center"
-                                                   VerticalOptions="Center"/>
+                                            <Grid Grid.Column="1">
+                                                <Label Text="{Binding VoltDivText}"
+                                                       Style="{StaticResource OscValueLabel}"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center"
+                                                       IsVisible="{Binding IsVoltDivEntryVisible, Converter={StaticResource InvertedBoolConverter}}">
+                                                    <Label.GestureRecognizers>
+                                                        <TapGestureRecognizer Command="{Binding ShowVoltDivEntryCommand}"/>
+                                                    </Label.GestureRecognizers>
+                                                </Label>
+                                                <Entry Text="{Binding VoltDivEntryText, Mode=TwoWay}"
+                                                       IsVisible="{Binding IsVoltDivEntryVisible}"
+                                                       ReturnCommand="{Binding CommitVoltDivEntryCommand}"
+                                                       HorizontalOptions="Fill"
+                                                       VerticalOptions="Center"
+                                                       Keyboard="Default"
+                                                       TextColor="{StaticResource OscControlText}"
+                                                       BackgroundColor="{StaticResource OscControlBg}">
+                                                    <Entry.Behaviors>
+                                                        <helpers:FocusOnVisibleBehavior/>
+                                                    </Entry.Behaviors>
+                                                </Entry>
+                                            </Grid>
                                             <Button Grid.Column="2"
                                                     Text="&gt;"
                                                     Command="{Binding IncreaseVoltDivCommand}"
@@ -347,6 +354,23 @@
                                                     Style="{StaticResource OscToggleButton}"
                                                     WidthRequest="44"/>
                                         </Grid>
+                                        <Slider Minimum="-2"
+                                                Maximum="0.30103"
+                                                Value="{Binding VoltDivSliderLogValue, Mode=TwoWay}"
+                                                Style="{StaticResource OscSlider}">
+                                            <Slider.ThumbColor>
+                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                    <Binding Path="IsVisible"/>
+                                                    <Binding Path="DisplayColor"/>
+                                                </MultiBinding>
+                                            </Slider.ThumbColor>
+                                            <Slider.MinimumTrackColor>
+                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                    <Binding Path="IsVisible"/>
+                                                    <Binding Path="DisplayColor"/>
+                                                </MultiBinding>
+                                            </Slider.MinimumTrackColor>
+                                        </Slider>
 
                                     </VerticalStackLayout>
                                 </Border>

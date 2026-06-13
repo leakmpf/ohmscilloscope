@@ -29,12 +29,12 @@ namespace ohmscilloscope.Services
             {
             if (data.Length < HEADER_SIZE) return;
 
+            // 12-byte header: magic[4] frameId[4] nPairs[2] flags[2]. Only magic
+            // (validated) and frameId (reorder key) are consumed; nPairs/flags unused.
             uint magic = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(0, 4));
             if (magic != FRAME_MAGIC) return;
 
             uint frameId = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4, 4));
-            ushort nPairs = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(8, 2));
-            ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10, 2));
 
             if (data.Length != HEADER_SIZE + FRAME_DATA_BYTES) return;
 
@@ -43,14 +43,9 @@ namespace ohmscilloscope.Services
 
             var frame = new ReceiveFrame
             {
-                Magic = magic,
                 FrameId = frameId,
-                NPairs = nPairs,
-                Flags = flags,
-                Samples = samples,
                 Channel0 = ExtractChannel(samples, 0),
-                Channel1 = ExtractChannel(samples, 1),
-                Timestamp = DateTime.UtcNow
+                Channel1 = ExtractChannel(samples, 1)
             };
 
             HandleFrame(frame);

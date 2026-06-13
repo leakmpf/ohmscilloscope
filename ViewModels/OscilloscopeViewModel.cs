@@ -38,8 +38,6 @@ public partial class OscilloscopeViewModel : ObservableObject
     // Commands
     public ICommand ToggleChannelCommand { get; }
     public ICommand SetTriggerEdgeCommand { get; }
-    public ICommand ConnectCommand { get; }
-    public ICommand DisconnectCommand { get; }
     public ICommand CycleTriggerChannelCommand { get; }
     public ICommand CycleAcquisitionModeCommand { get; }
     public ICommand ReconfigCommand { get; }
@@ -91,18 +89,8 @@ public partial class OscilloscopeViewModel : ObservableObject
     [ObservableProperty]
     private bool isDataLive;
 
-    [ObservableProperty]
+    // Reentrancy guard for AutoConnectAsync; internal only, not bound to the UI.
     private bool _isAutoConnecting = false;
-
-    public string TriggerLevelText
-    {
-        get => TriggerLevel.ToString("F2");
-        set
-        {
-            if (float.TryParse(value, out var parsed))
-                TriggerLevel = parsed;
-        }
-    }
 
     public ChannelInfo SelectedTriggerChannel
     {
@@ -196,8 +184,6 @@ public partial class OscilloscopeViewModel : ObservableObject
             if (Enum.TryParse<TriggerEdgeMode>(triggerEdgeModeString ?? "Rising", true, out var triggerEdgeMode))
                 TriggerEdgeMode = triggerEdgeMode;
         });
-        ConnectCommand    = new RelayCommand(async () => await ToggleConnectionAsync());
-        DisconnectCommand = new RelayCommand(async () => await ToggleConnectionAsync());
         CycleTriggerChannelCommand  = new RelayCommand(CycleTriggerChannel);
         CycleAcquisitionModeCommand = new RelayCommand(CycleAcquisitionMode);
         ReconfigCommand             = new RelayCommand(async () => await ExecuteReconfigAsync());
@@ -274,7 +260,6 @@ public partial class OscilloscopeViewModel : ObservableObject
             else if (eventArgs.PropertyName == nameof(TriggerLevel))
             {
                 Device.TriggerValue = TriggerLevel;
-                OnPropertyChanged(nameof(TriggerLevelText));
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(TriggerEdgeMode))
@@ -322,14 +307,6 @@ public partial class OscilloscopeViewModel : ObservableObject
         {
             _isAutoConnecting = false;
         }
-    }
-
-    public async Task ToggleConnectionAsync()
-    {
-        if (IsDataLive)
-            await DisconnectAsync();
-        else
-            await ConnectAsync();
     }
 
     private async Task ConnectAsync()

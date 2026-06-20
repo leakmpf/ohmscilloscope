@@ -2,7 +2,9 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:ohmscilloscope.ViewModels"
+             xmlns:models="clr-namespace:ohmscilloscope.Models"
              xmlns:conv="clr-namespace:ohmscilloscope.Converters"
+             xmlns:helpers="clr-namespace:ohmscilloscope.Helpers"
              x:Class="ohmscilloscope.Views.MainPage"
              x:Name="Root"
              x:DataType="vm:OscilloscopeViewModel"
@@ -10,7 +12,6 @@
 
     <ContentPage.Resources>
         <conv:BoolToChannelColorConverter x:Key="ChannelColorConv"/>
-        <conv:InvertedBoolConverter x:Key="InvertedBoolConverter"/>
         <conv:TriggerStateColorConverter x:Key="TriggerStateColorConverter"/>
     </ContentPage.Resources>
 
@@ -22,10 +23,7 @@
                     StrokeThickness="5"
                     BackgroundColor="{StaticResource OscPanelBg}">
                 <Border.Stroke>
-                    <MultiBinding Converter="{StaticResource TriggerStateColorConverter}">
-                        <Binding Path="IsDataLive"/>
-                        <Binding Path="IsTriggered"/>
-                    </MultiBinding>
+                    <Binding Path="AcquisitionDisplayState" Converter="{StaticResource TriggerStateColorConverter}"/>
                 </Border.Stroke>
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="5"/>
@@ -58,22 +56,57 @@
                                VerticalOptions="Center"/>
                     </HorizontalStackLayout>
 
-                    <!-- Time/Div X -->
-                    <Label Text="Time/Div (X)" Style="{StaticResource OscSectionLabel}"/>
-                    <Slider Minimum="0.1" Maximum="5"
-                            Value="{Binding TimebaseX}"
-                            Style="{StaticResource OscSlider}"/>
-                    <Label Text="{Binding TimebaseXText}"
-                           Style="{StaticResource OscValueLabel}"/>
+                    <!-- Acquisition + RECONFIG -->
+                    <Button Text="{Binding AcquisitionModeText}"
+                            Command="{Binding CycleAcquisitionModeCommand}"
+                            BackgroundColor="{Binding AcquisitionModeBackground}"
+                            Style="{StaticResource OscToggleButton}"/>
+                    <Button Text="RECONFIG"
+                            Command="{Binding ReconfigCommand}"
+                            BackgroundColor="{Binding ReconfigButtonBackground}"
+                            Style="{StaticResource OscToggleButton}"/>
 
-                    <!-- Volt/Div Y -->
-                    <Label Text="Volt/Div (Y)" Style="{StaticResource OscSectionLabel}"
-                           Margin="0,15,0,0"/>
-                    <Slider Minimum="0.1" Maximum="5"
-                            Value="{Binding VoltageScale}"
+                    <!-- Time/Div -->
+                    <Label Text="Time/Div" Style="{StaticResource OscSectionLabel}"/>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                        <Button Text="&lt;"
+                                Command="{Binding DecreaseTimeDivCommand}"
+                                BackgroundColor="{Binding DecreaseTimeDivButtonBackground}"
+                                Style="{StaticResource OscToggleButton}"
+                                WidthRequest="44"/>
+                        <Grid Grid.Column="1">
+                            <Label Text="{Binding TimeDivText}"
+                                   Style="{StaticResource OscValueLabel}"
+                                   HorizontalOptions="Center"
+                                   VerticalOptions="Center"
+                                   IsVisible="{Binding IsTimeDivEntryVisible, Converter={StaticResource InvertedBoolConverter}}">
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding ShowTimeDivEntryCommand}"/>
+                                </Label.GestureRecognizers>
+                            </Label>
+                            <Entry Text="{Binding TimeDivEntryText, Mode=TwoWay}"
+                                   IsVisible="{Binding IsTimeDivEntryVisible}"
+                                   ReturnCommand="{Binding CommitTimeDivEntryCommand}"
+                                   HorizontalOptions="Fill"
+                                   VerticalOptions="Center"
+                                   Keyboard="Default"
+                                   TextColor="{StaticResource OscControlText}"
+                                   BackgroundColor="{StaticResource OscControlBg}">
+                                <Entry.Behaviors>
+                                    <helpers:FocusOnVisibleBehavior/>
+                                </Entry.Behaviors>
+                            </Entry>
+                        </Grid>
+                        <Button Grid.Column="2"
+                                Text="&gt;"
+                                Command="{Binding IncreaseTimeDivCommand}"
+                                BackgroundColor="{Binding IncreaseTimeDivButtonBackground}"
+                                Style="{StaticResource OscToggleButton}"
+                                WidthRequest="44"/>
+                    </Grid>
+                    <Slider Minimum="-6" Maximum="0"
+                            Value="{Binding TimeDivSliderLogValue, Mode=TwoWay}"
                             Style="{StaticResource OscSlider}"/>
-                    <Label Text="{Binding VoltageScaleText}"
-                           Style="{StaticResource OscValueLabel}"/>
 
                     <!-- Trigger -->
                     <Label Text="Trigger" Style="{StaticResource OscSectionLabel}"
@@ -126,29 +159,14 @@
                                     </Label>
                                 </Border>
 
-                                <!-- Trigger Level Slider -->
+                                <!-- Trigger Level Slider: accent-colored like the edge
+                                     buttons and H-Pos, independent of the trigger channel -->
                                 <Slider Grid.Column="1"
                                     Minimum="-3"
                                     Maximum="3"
                                     Value="{Binding TriggerLevel, Mode=TwoWay}"
                                     VerticalOptions="Center"
-                                    Style="{StaticResource OscSlider}">
-
-                                    <Slider.ThumbColor>
-                                        <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
-                                            <Binding Path="SelectedTriggerChannel.IsVisible"/>
-                                            <Binding Path="SelectedTriggerChannel.DisplayColor"/>
-                                        </MultiBinding>
-                                    </Slider.ThumbColor>
-
-                                    <Slider.MinimumTrackColor>
-                                        <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
-                                            <Binding Path="SelectedTriggerChannel.IsVisible"/>
-                                            <Binding Path="SelectedTriggerChannel.DisplayColor"/>
-                                        </MultiBinding>
-                                    </Slider.MinimumTrackColor>
-
-                                </Slider>
+                                    Style="{StaticResource OscSlider}"/>
                             </Grid>
 
                             <!-- Trigger Edge Mode -->
@@ -164,74 +182,182 @@
                                          BackgroundColor="{Binding FallingEdgeButtonBackground}"
                                          Style="{StaticResource OscToggleButton}"/>
                             </Grid>
+
+                            <!-- Horizontal Trigger Position -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6"
+                                  Padding="0,2">
+                                <Label Text="H-Pos"
+                                       TextColor="{StaticResource OscControlText}"
+                                       FontSize="11"
+                                       VerticalOptions="Center"
+                                       WidthRequest="36"/>
+                                <Slider Grid.Column="1"
+                                        Minimum="0" Maximum="1"
+                                        Value="{Binding TriggerHorizPosition, Mode=TwoWay}"
+                                        Style="{StaticResource OscSlider}"
+                                        VerticalOptions="Center"/>
+                                <Label Grid.Column="2"
+                                       Text="{Binding TriggerHorizPositionText}"
+                                       TextColor="{StaticResource OscControlText}"
+                                       FontSize="11"
+                                       VerticalOptions="Center"
+                                       WidthRequest="32"
+                                       HorizontalTextAlignment="End"/>
+                            </Grid>
                         </VerticalStackLayout>
                     </Border>
 
-                    <!-- Coupling -->
-                    <Label Text="Coupling" Style="{StaticResource OscSectionLabel}"
-                           Margin="0,15,0,0"/>
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
-                        <Button Text="AC"
-                                Command="{Binding SetCouplingCommand}"
-                                CommandParameter="AC"
-                                BackgroundColor="{Binding AcButtonBackground}"
-                                Style="{StaticResource OscToggleButton}"/>
-                        <Button Grid.Column="1" Text="DC"
-                                Command="{Binding SetCouplingCommand}"
-                                CommandParameter="DC"
-                                BackgroundColor="{Binding DcButtonBackground}"
-                                Style="{StaticResource OscToggleButton}"/>
-                    </Grid>
-
-                    <!-- Channel options -->
+                    <!-- Channels -->
                     <Label Text="Channels" Style="{StaticResource OscSectionLabel}"
                            Margin="0,15,0,0"/>
-                    <Border Style="{StaticResource OscChannelGroupBorder}">
-                        <!-- Channel Buttons -->
-                        <VerticalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding Channels}">
-                            <BindableLayout.ItemTemplate>
-                                <DataTemplate x:DataType="vm:ChannelInfo">
-                                    <Grid ColumnDefinitions="50,*" ColumnSpacing="8" Padding="0,5" HeightRequest="50">
-                                        <Border StrokeThickness="2"
+                    <VerticalStackLayout Spacing="10" BindableLayout.ItemsSource="{Binding Channels}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="models:ChannelInfo">
+                                <Border Style="{StaticResource OscChannelGroupBorder}">
+                                    <VerticalStackLayout Spacing="8">
+
+                                        <!-- Visibility toggle + position offset -->
+                                        <Grid ColumnDefinitions="50,*" ColumnSpacing="8" Padding="0,5" HeightRequest="50">
+                                            <Border StrokeThickness="2"
                                                     WidthRequest="40" HeightRequest="40"
                                                     Padding="0">
-                                            <Border.BackgroundColor>
-                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="bg">
-                                                    <Binding Path="IsVisible"/>
-                                                    <Binding Path="DisplayColor"/>
-                                                </MultiBinding>
-                                            </Border.BackgroundColor>
-                                            <Border.Stroke>
-                                                <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
-                                                    <Binding Path="IsVisible"/>
-                                                    <Binding Path="DisplayColor"/>
-                                                </MultiBinding>
-                                            </Border.Stroke>
-                                            <Border.StrokeShape>
-                                                <RoundRectangle CornerRadius="8"/>
-                                            </Border.StrokeShape>
-                                            <Border.GestureRecognizers>
-                                                <TapGestureRecognizer Command="{Binding Source={x:Reference Root}, Path=BindingContext.ToggleChannelCommand}" CommandParameter="{Binding .}"/>
-                                            </Border.GestureRecognizers>
-                                            <Label Text="{Binding DisplayNumber}"
-                                                       FontSize="16" FontAttributes="Bold"
-                                                       HorizontalOptions="Center"
-                                                       VerticalOptions="Center">
-                                                <Label.TextColor>
-                                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="text">
+                                                <Border.BackgroundColor>
+                                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="bg">
                                                         <Binding Path="IsVisible"/>
                                                         <Binding Path="DisplayColor"/>
                                                     </MultiBinding>
-                                                </Label.TextColor>
-                                            </Label>
-                                        </Border>
+                                                </Border.BackgroundColor>
+                                                <Border.Stroke>
+                                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                        <Binding Path="IsVisible"/>
+                                                        <Binding Path="DisplayColor"/>
+                                                    </MultiBinding>
+                                                </Border.Stroke>
+                                                <Border.StrokeShape>
+                                                    <RoundRectangle CornerRadius="8"/>
+                                                </Border.StrokeShape>
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Command="{Binding Source={x:Reference Root}, Path=BindingContext.ToggleChannelCommand}" CommandParameter="{Binding .}"/>
+                                                </Border.GestureRecognizers>
+                                                <Label Text="{Binding DisplayNumber}"
+                                                       FontSize="16" FontAttributes="Bold"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center">
+                                                    <Label.TextColor>
+                                                        <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="text">
+                                                            <Binding Path="IsVisible"/>
+                                                            <Binding Path="DisplayColor"/>
+                                                        </MultiBinding>
+                                                    </Label.TextColor>
+                                                </Label>
+                                            </Border>
 
-                                        <Slider Grid.Column="1"
+                                            <Slider Grid.Column="1"
                                                     Minimum="-3"
                                                     Maximum="3"
                                                     Value="{Binding PositionOffset, Mode=TwoWay}"
                                                     VerticalOptions="Center"
                                                     Style="{StaticResource OscSlider}">
+                                                <Slider.ThumbColor>
+                                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                        <Binding Path="IsVisible"/>
+                                                        <Binding Path="DisplayColor"/>
+                                                    </MultiBinding>
+                                                </Slider.ThumbColor>
+                                                <Slider.MinimumTrackColor>
+                                                    <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
+                                                        <Binding Path="IsVisible"/>
+                                                        <Binding Path="DisplayColor"/>
+                                                    </MultiBinding>
+                                                </Slider.MinimumTrackColor>
+                                            </Slider>
+                                        </Grid>
+
+                                        <!-- Coupling -->
+                                        <Label Text="Coupling" Style="{StaticResource OscSectionLabel}"/>
+                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="5">
+                                            <Button Text="{Binding AcButtonText}"
+                                                    Command="{Binding SetCouplingCommand}"
+                                                    CommandParameter="AC"
+                                                    BackgroundColor="{Binding AcButtonBackground}"
+                                                    TextColor="{Binding AcButtonTextColor}"
+                                                    Style="{StaticResource OscToggleButton}"/>
+                                            <Button Grid.Column="1"
+                                                    Text="{Binding DcButtonText}"
+                                                    Command="{Binding SetCouplingCommand}"
+                                                    CommandParameter="DC"
+                                                    BackgroundColor="{Binding DcButtonBackground}"
+                                                    TextColor="{Binding DcButtonTextColor}"
+                                                    Style="{StaticResource OscToggleButton}"/>
+                                        </Grid>
+
+                                        <!-- Gain -->
+                                        <Label Text="Gain" Style="{StaticResource OscSectionLabel}"/>
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                                            <Button Text="&lt;"
+                                                    Command="{Binding DecreaseGainCommand}"
+                                                    BackgroundColor="{Binding DecreaseGainButtonBackground}"
+                                                    TextColor="{Binding DecreaseGainButtonTextColor}"
+                                                    Style="{StaticResource OscToggleButton}"
+                                                    WidthRequest="44"/>
+                                            <Label Grid.Column="1"
+                                                   Text="{Binding GainText}"
+                                                   Style="{StaticResource OscValueLabel}"
+                                                   HorizontalOptions="Center"
+                                                   VerticalOptions="Center"/>
+                                            <Button Grid.Column="2"
+                                                    Text="&gt;"
+                                                    Command="{Binding IncreaseGainCommand}"
+                                                    BackgroundColor="{Binding IncreaseGainButtonBackground}"
+                                                    TextColor="{Binding IncreaseGainButtonTextColor}"
+                                                    Style="{StaticResource OscToggleButton}"
+                                                    WidthRequest="44"/>
+                                        </Grid>
+
+                                        <!-- Volt/Div -->
+                                        <Label Text="Volt/Div" Style="{StaticResource OscSectionLabel}"/>
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                                            <Button Text="&lt;"
+                                                    Command="{Binding DecreaseVoltDivCommand}"
+                                                    BackgroundColor="{Binding DecreaseVoltDivButtonBackground}"
+                                                    TextColor="{Binding DecreaseVoltDivButtonTextColor}"
+                                                    Style="{StaticResource OscToggleButton}"
+                                                    WidthRequest="44"/>
+                                            <Grid Grid.Column="1">
+                                                <Label Text="{Binding VoltDivText}"
+                                                       Style="{StaticResource OscValueLabel}"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center"
+                                                       IsVisible="{Binding IsVoltDivEntryVisible, Converter={StaticResource InvertedBoolConverter}}">
+                                                    <Label.GestureRecognizers>
+                                                        <TapGestureRecognizer Command="{Binding ShowVoltDivEntryCommand}"/>
+                                                    </Label.GestureRecognizers>
+                                                </Label>
+                                                <Entry Text="{Binding VoltDivEntryText, Mode=TwoWay}"
+                                                       IsVisible="{Binding IsVoltDivEntryVisible}"
+                                                       ReturnCommand="{Binding CommitVoltDivEntryCommand}"
+                                                       HorizontalOptions="Fill"
+                                                       VerticalOptions="Center"
+                                                       Keyboard="Default"
+                                                       TextColor="{StaticResource OscControlText}"
+                                                       BackgroundColor="{StaticResource OscControlBg}">
+                                                    <Entry.Behaviors>
+                                                        <helpers:FocusOnVisibleBehavior/>
+                                                    </Entry.Behaviors>
+                                                </Entry>
+                                            </Grid>
+                                            <Button Grid.Column="2"
+                                                    Text="&gt;"
+                                                    Command="{Binding IncreaseVoltDivCommand}"
+                                                    BackgroundColor="{Binding IncreaseVoltDivButtonBackground}"
+                                                    TextColor="{Binding IncreaseVoltDivButtonTextColor}"
+                                                    Style="{StaticResource OscToggleButton}"
+                                                    WidthRequest="44"/>
+                                        </Grid>
+                                        <Slider Minimum="-2"
+                                                Maximum="0.30103"
+                                                Value="{Binding VoltDivSliderLogValue, Mode=TwoWay}"
+                                                Style="{StaticResource OscSlider}">
                                             <Slider.ThumbColor>
                                                 <MultiBinding Converter="{StaticResource ChannelColorConv}" ConverterParameter="border">
                                                     <Binding Path="IsVisible"/>
@@ -245,23 +371,12 @@
                                                 </MultiBinding>
                                             </Slider.MinimumTrackColor>
                                         </Slider>
-                                    </Grid>
-                                </DataTemplate>
-                            </BindableLayout.ItemTemplate>
-                        </VerticalStackLayout>
-                    </Border>
 
-                    <!-- Connection Settings -->
-                    <Label Text="Connection Settings" Style="{StaticResource OscSectionLabel}" Margin="0,15,0,0"/>
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto" ColumnSpacing="8" RowSpacing="8">
-                        <!-- Port -->
-                        <Label Text="Port:" Style="{StaticResource OscFieldLabel}"/>
-                        <Entry Grid.Column="1"
-                               Text="{Binding OscilloscopePort}"
-                               Keyboard="Numeric"
-                               Placeholder="12345"
-                               Style="{StaticResource OscEntry}"/>
-                    </Grid>
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
 
 
                 </VerticalStackLayout>

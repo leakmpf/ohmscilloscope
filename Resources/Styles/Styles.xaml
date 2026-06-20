@@ -173,20 +173,6 @@
         </Setter>
     </Style>
 
-    <Style TargetType="Label" x:Key="Headline">
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MidnightBlue}, Dark={StaticResource White}}" />
-        <Setter Property="FontSize" Value="32" />
-        <Setter Property="HorizontalOptions" Value="Center" />
-        <Setter Property="HorizontalTextAlignment" Value="Center" />
-    </Style>
-
-    <Style TargetType="Label" x:Key="SubHeadline">
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MidnightBlue}, Dark={StaticResource White}}" />
-        <Setter Property="FontSize" Value="24" />
-        <Setter Property="HorizontalOptions" Value="Center" />
-        <Setter Property="HorizontalTextAlignment" Value="Center" />
-    </Style>
-
     <Style TargetType="ListView">
         <Setter Property="SeparatorColor" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray500}}" />
         <Setter Property="RefreshControlColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray200}}" />
@@ -441,52 +427,6 @@
     <Style x:Key="OscToggleButton" TargetType="Button">
         <Setter Property="TextColor" Value="{StaticResource White}" />
         <Setter Property="FontAttributes" Value="Bold" />
-    </Style>
-
-    <!-- Action button (e.g. "Load Demo Data") -->
-    <Style x:Key="OscActionButton" TargetType="Button">
-        <Setter Property="BackgroundColor" Value="{StaticResource OscControlBg}" />
-        <Setter Property="TextColor" Value="{StaticResource White}" />
-        <Setter Property="FontAttributes" Value="Bold" />
-        <Setter Property="HeightRequest" Value="50" />
-    </Style>
-
-    <!-- Picker inside control panel -->
-    <Style x:Key="OscPicker" TargetType="Picker">
-        <Setter Property="TextColor" Value="{StaticResource White}" />
-        <Setter Property="BackgroundColor" Value="{StaticResource OscControlBg}" />
-    </Style>
-
-    <!-- Entry inside control panel -->
-    <Style x:Key="OscEntry" TargetType="Entry">
-        <Setter Property="TextColor" Value="{StaticResource White}" />
-        <Setter Property="BackgroundColor" Value="{StaticResource OscControlBg}" />
-        <Setter Property="FontSize" Value="12" />
-    </Style>
-
-    <!-- Form field label (e.g. "Channel:", "Value:") -->
-    <Style x:Key="OscFieldLabel" TargetType="Label">
-        <Setter Property="TextColor" Value="{StaticResource OscControlText}" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="VerticalOptions" Value="Center" />
-    </Style>
-
-    <!-- Display border (left oscilloscope panel) -->
-    <Style x:Key="OscDisplayBorder" TargetType="Border">
-        <Setter Property="BackgroundColor" Value="{StaticResource OscDisplayBg}" />
-        <Setter Property="StrokeThickness" Value="2" />
-        <Setter Property="Stroke" Value="{StaticResource Accent}" />
-        <Setter Property="StrokeShape" Value="RoundRectangle 5" />
-        <Setter Property="Margin" Value="5" />
-    </Style>
-
-    <!-- Control panel border (right panel) -->
-    <Style x:Key="OscPanelBorder" TargetType="Border">
-        <Setter Property="BackgroundColor" Value="{StaticResource OscPanelBg}" />
-        <Setter Property="StrokeThickness" Value="2" />
-        <Setter Property="Stroke" Value="{StaticResource OscPanelStroke}" />
-        <Setter Property="StrokeShape" Value="RoundRectangle 5" />
-        <Setter Property="Margin" Value="5" />
     </Style>
 
     <!-- Channel group box -->

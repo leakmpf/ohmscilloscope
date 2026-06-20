@@ -1,11 +1,11 @@
-using ohmscilloscope.Helpers;
+using ohmscilloscope.Helpers; // ReceivedFrame lives here
 
 namespace ohmscilloscope.Models;
 
 /// <summary>
 /// Raw measurement data received from the physical oscilloscope.
 /// Each channel holds an array of sampled voltage values.
-/// This model is read-only from the UI perspective — it is populated
+/// This model is read-only from the UI perspective ï¿½ it is populated
 /// by the data source (WiFi, serial, demo generator).
 /// </summary>
 public class ChannelData

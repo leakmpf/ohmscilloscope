@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using ohmscilloscope.Models;
 
 namespace ohmscilloscope.Services
@@ -22,18 +17,24 @@ namespace ohmscilloscope.Services
         private uint? _expectedId;
         private DateTime _timeout;
 
+        // Guards _buffer, _ids, _expectedId and _timeout against concurrent
+        // access from the background ReceiveLoop and CheckTimeoutLoop threads.
+        private readonly object _lock = new();
+
         public event Action<ReceiveFrame>? FrameReady;
 
         public void ProcessPacket(byte[] data)
         {
+            lock (_lock)
+            {
             if (data.Length < HEADER_SIZE) return;
 
+            // 12-byte header: magic[4] frameId[4] nPairs[2] flags[2]. Only magic
+            // (validated) and frameId (reorder key) are consumed; nPairs/flags unused.
             uint magic = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(0, 4));
             if (magic != FRAME_MAGIC) return;
 
             uint frameId = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4, 4));
-            ushort nPairs = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(8, 2));
-            ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10, 2));
 
             if (data.Length != HEADER_SIZE + FRAME_DATA_BYTES) return;
 
@@ -42,17 +43,13 @@ namespace ohmscilloscope.Services
 
             var frame = new ReceiveFrame
             {
-                Magic = magic,
                 FrameId = frameId,
-                NPairs = nPairs,
-                Flags = flags,
-                Samples = samples,
                 Channel0 = ExtractChannel(samples, 0),
-                Channel1 = ExtractChannel(samples, 1),
-                Timestamp = DateTime.UtcNow
+                Channel1 = ExtractChannel(samples, 1)
             };
 
             HandleFrame(frame);
+            } // end lock
         }
 
         private void HandleFrame(ReceiveFrame frame)
@@ -60,7 +57,7 @@ namespace ohmscilloscope.Services
             if (_expectedId == null)
             {
                 _expectedId = frame.FrameId;
-                _timeout = DateTime.UtcNow.AddMilliseconds(8);
+                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
             }
 
             if (frame.FrameId < _expectedId)
@@ -80,7 +77,7 @@ namespace ohmscilloscope.Services
             Flush();
 
             if (_timeout == default)
-                _timeout = DateTime.UtcNow.AddMilliseconds(8);
+                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
         }
 
         private void Flush()
@@ -98,19 +95,38 @@ namespace ohmscilloscope.Services
                 FrameReady?.Invoke(frame);
 
                 _expectedId++;
-                _timeout = DateTime.UtcNow.AddMilliseconds(8);
+                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
+            }
+        }
+
+        /// <summary>
+        /// Resets the assembler to its initial state. Call this whenever the ESP
+        /// resets its own frame counter (e.g. after a RECONFIG that resets frame_id to 0),
+        /// so the next incoming frame is accepted unconditionally.
+        /// </summary>
+        public void Reset()
+        {
+            lock (_lock)
+            {
+                _expectedId = null;
+                _timeout = default;
+                Array.Clear(_buffer);
+                Array.Clear(_ids);
             }
         }
 
         public void CheckTimeout()
         {
-            if (_expectedId == null) return;
-
-            if (DateTime.UtcNow > _timeout)
+            lock (_lock)
             {
-                _expectedId++;
-                _timeout = DateTime.UtcNow.AddMilliseconds(8);
-                Flush();
+                if (_expectedId == null) return;
+
+                if (DateTime.UtcNow > _timeout)
+                {
+                    _expectedId++;
+                    _timeout = DateTime.UtcNow.AddMilliseconds(1000);
+                    Flush();
+                }
             }
         }
 

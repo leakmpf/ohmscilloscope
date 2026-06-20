@@ -1,40 +1,33 @@
-﻿using ohmscilloscope.Helpers;
+using ohmscilloscope.Helpers;
+using ohmscilloscope.Models;
 using System.Globalization;
 
 namespace ohmscilloscope.Converters;
 
-public class TriggerStateColorConverter : IMultiValueConverter
+public class TriggerStateColorConverter : IValueConverter
 {
     public object Convert(
-        object[] values,
+        object value,
         Type targetType,
         object parameter,
         CultureInfo culture)
     {
-        if (values.Length < 2)
-            return Colors.Gray;
-
-        bool isLive =
-            values[0] is bool live && live;
-
-        bool isTriggered =
-            values[1] is bool triggered && triggered;
-
-        // No Live Data
-        if (!isLive)
+        if (value is not AcquisitionDisplayState state)
             return AppRes.Color("Accent");
 
-        // Live, but Trigger out of range
-        if (!isTriggered)
-            return AppRes.Color("OscPanelStroke");
-
-        // Live + Triggered
-        return AppRes.Color("Valid");
+        return state switch
+        {
+            AcquisitionDisplayState.NoData         => AppRes.Color("Accent"),
+            AcquisitionDisplayState.Searching      => AppRes.Color("OscPanelStroke"),
+            AcquisitionDisplayState.NoTriggerFound => AppRes.Color("OscNoTrigger"),
+            AcquisitionDisplayState.TriggerFound   => AppRes.Color("Valid"),
+            _                                      => AppRes.Color("Accent")
+        };
     }
 
-    public object[] ConvertBack(
+    public object ConvertBack(
         object value,
-        Type[] targetTypes,
+        Type targetType,
         object parameter,
         CultureInfo culture)
     {

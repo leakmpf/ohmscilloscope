@@ -29,6 +29,7 @@
     <!-- Oscilloscope theme colors -->
     <Color x:Key="Accent">#d40000</Color>
     <Color x:Key="Valid">#3b64e3</Color>
+    <Color x:Key="OscNoTrigger">#e8a020</Color>
 
     <Color x:Key="OscBg">#1a1a1a</Color>
     <Color x:Key="OscDisplayBg">#0a0a0a</Color>
@@ -50,18 +51,7 @@
     <Color x:Key="OscGridCenter">#3a2a2a</Color>
     <Color x:Key="OscSliderTrackOff">#505050</Color>
 
-    <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Primary}"/>
-    <SolidColorBrush x:Key="SecondaryBrush" Color="{StaticResource Secondary}"/>
-    <SolidColorBrush x:Key="TertiaryBrush" Color="{StaticResource Tertiary}"/>
-    <SolidColorBrush x:Key="WhiteBrush" Color="{StaticResource White}"/>
-    <SolidColorBrush x:Key="BlackBrush" Color="{StaticResource Black}"/>
+    <Color x:Key="OscRunMode">#10db0c</Color>
+    <Color x:Key="OscSingleMode">#dbc70c</Color>
 
-    <SolidColorBrush x:Key="Gray100Brush" Color="{StaticResource Gray100}"/>
-    <SolidColorBrush x:Key="Gray200Brush" Color="{StaticResource Gray200}"/>
-    <SolidColorBrush x:Key="Gray300Brush" Color="{StaticResource Gray300}"/>
-    <SolidColorBrush x:Key="Gray400Brush" Color="{StaticResource Gray400}"/>
-    <SolidColorBrush x:Key="Gray500Brush" Color="{StaticResource Gray500}"/>
-    <SolidColorBrush x:Key="Gray600Brush" Color="{StaticResource Gray600}"/>
-    <SolidColorBrush x:Key="Gray900Brush" Color="{StaticResource Gray900}"/>
-    <SolidColorBrush x:Key="Gray950Brush" Color="{StaticResource Gray950}"/>
 </ResourceDictionary>

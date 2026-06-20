@@ -6,7 +6,7 @@ namespace ohmscilloscope.Drawing;
 
 /// <summary>
 /// Renders the oscilloscope display.
-/// Reads all state from the supplied models � owns no state itself.
+/// Reads all state from the supplied models — owns no state itself.
 /// </summary>
 public class OscilloscopeDrawable(
     ChannelData data,
@@ -14,6 +14,9 @@ public class OscilloscopeDrawable(
     DisplaySettings display,
     string[] channelColorKeys) : IDrawable
 {
+    /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±VRef.</summary>
+    private const float VRef = 2.5f;
+
     public void Draw(ICanvas canvas, RectF dirtyRect)
     {
         canvas.FillColor = AppRes.Color("OscDisplayBg");
@@ -21,6 +24,7 @@ public class OscilloscopeDrawable(
 
         DrawGrid(canvas, dirtyRect);
         DrawTriggerLine(canvas, dirtyRect);
+        DrawTriggerPositionMarker(canvas, dirtyRect);
 
         for (int i = 0; i < data.ChannelCount; i++)
         {
@@ -63,8 +67,10 @@ public class OscilloscopeDrawable(
         int triggerChannelIndex = Math.Clamp(device.TriggerChannel, 0, data.ChannelCount - 1);
         float channelOffset = display.ChannelOffset[triggerChannelIndex] * rect.Height / 6;
 
-        // Calculate trigger Y position with channel offset applied
-        float triggerY = centerY - (device.TriggerValue * display.TimebaseY * rect.Height / 6) - channelOffset;
+        // TriggerValue is in normalised ADC units (same scale as samples: ±1.0 = ±VRef).
+        // pixel_offset = triggerValue × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
+        float triggerVoltScale = VRef / display.ChannelVoltScale[triggerChannelIndex];
+        float triggerY = centerY - (device.TriggerValue * triggerVoltScale * rect.Height / 10f) - channelOffset;
 
         canvas.StrokeColor = triggerColor;
         canvas.StrokeSize = 1;
@@ -80,8 +86,6 @@ public class OscilloscopeDrawable(
 
     private void DrawChannel(ICanvas canvas, RectF rect, float[] samples, Color color, int channelIndex)
     {
-        float[] displayData = ApplyCoupling(samples);
-
         canvas.StrokeColor = color;
         canvas.StrokeSize = 2;
 
@@ -89,14 +93,38 @@ public class OscilloscopeDrawable(
         float centerY = rect.Top + rect.Height / 2;
         float channelOffset = display.ChannelOffset[channelIndex] * rect.Height / 6;
 
-        int visibleSamples = Math.Min((int)(samples.Length / display.TimebaseX), displayData.Length);
-        int startIndex = Math.Max(0, displayData.Length - visibleSamples);
+        int rate = data.RateHz > 0 ? data.RateHz : 4096;
+        int visibleSamples = (int)(10.0 * display.TimeDivSeconds * rate);
+        visibleSamples = Math.Clamp(visibleSamples, 1, samples.Length);
 
-        for (int i = startIndex; i < displayData.Length; i++)
+        int startIndex;
+        if (display.DisplayFromEnd)
         {
-            float t = (float)(i - startIndex) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
+            // No-trigger: show most recent data, anchored at right edge.
+            startIndex = samples.Length - visibleSamples;
+        }
+        else
+        {
+            // Triggered: position the window so the trigger sits at TriggerHorizPosition.
+            int preTriggerView = (int)(display.TriggerHorizPosition * visibleSamples);
+            startIndex = display.TriggerPointIndex - preTriggerView;
+            startIndex = Math.Clamp(startIndex, 0, Math.Max(0, samples.Length - visibleSamples));
+        }
+
+        // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
+        float voltScale = VRef / display.ChannelVoltScale[channelIndex];
+
+        // In triggered mode, shift the waveform right by the sub-sample offset so the
+        // interpolated threshold crossing lands exactly on the H-Pos grid line rather than
+        // the first discrete sample above the trigger level (which is always slightly positive).
+        float subSampleShift = display.DisplayFromEnd ? 0f : display.TriggerSubSampleOffset;
+
+        int endIndex = startIndex + visibleSamples;
+        for (int i = startIndex; i < endIndex; i++)
+        {
+            float t = (float)(i - startIndex + subSampleShift) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
             float x = rect.Left + t * rect.Width;
-            float y = centerY - (displayData[i] * display.TimebaseY * rect.Height / 6) - channelOffset;
+            float y = centerY - (samples[i] * voltScale * rect.Height / 10f) - channelOffset;
             y = Math.Clamp(y, rect.Top, rect.Bottom);
 
             if (i == startIndex)
@@ -108,20 +136,20 @@ public class OscilloscopeDrawable(
         canvas.DrawPath(path);
     }
 
-    private float[] ApplyCoupling(float[] samples)
+    private void DrawTriggerPositionMarker(ICanvas canvas, RectF rect)
     {
-        if (device.Coupling == CouplingMode.DC || samples.Length == 0)
-            return samples;
+        float x = rect.Left + display.TriggerHorizPosition * rect.Width;
+        const float w = 6f;  // half-width of the triangle base
+        const float h = 9f;  // height of the triangle
 
-        float mean = 0;
-        for (int i = 0; i < samples.Length; i++)
-            mean += samples[i];
-        mean /= samples.Length;
+        // Downward-pointing filled triangle sitting on the top edge of the display
+        var path = new PathF();
+        path.MoveTo(x - w, rect.Top);
+        path.LineTo(x + w, rect.Top);
+        path.LineTo(x,     rect.Top + h);
+        path.Close();
 
-        var acData = new float[samples.Length];
-        for (int i = 0; i < samples.Length; i++)
-            acData[i] = samples[i] - mean;
-
-        return acData;
+        canvas.FillColor = AppRes.Color("OscTrigger");
+        canvas.FillPath(path);
     }
 }

@@ -39,6 +39,9 @@ public partial class OscilloscopeViewModel : ObservableObject
     public ICommand ToggleChannelCommand { get; }
     public ICommand SetTriggerEdgeCommand { get; }
     public ICommand CycleTriggerChannelCommand { get; }
+    public ICommand SetDisplayModeCommand { get; }
+    public ICommand CycleXChannelCommand { get; }
+    public ICommand CycleYChannelCommand { get; }
     public ICommand CycleAcquisitionModeCommand { get; }
     public ICommand ReconfigCommand { get; }
     public ICommand IncreaseTimeDivCommand { get; }
@@ -84,6 +87,15 @@ public partial class OscilloscopeViewModel : ObservableObject
     private TriggerEdgeMode triggerEdgeMode = TriggerEdgeMode.Rising;
 
     [ObservableProperty]
+    private DisplayMode displayMode = DisplayMode.YT;
+
+    [ObservableProperty]
+    private int xChannelIndex = 0;
+
+    [ObservableProperty]
+    private int yChannelIndex = 1;
+
+    [ObservableProperty]
     private int oscilloscopePort = 12345;
 
     [ObservableProperty]
@@ -115,6 +127,16 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     public Color RisingEdgeButtonBackground  => TriggerEdgeMode == TriggerEdgeMode.Rising  ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
     public Color FallingEdgeButtonBackground => TriggerEdgeMode == TriggerEdgeMode.Falling ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+
+    // Display mode: drives section visibility and the Y-T / X-Y toggle buttons.
+    public bool IsYTMode => DisplayMode == DisplayMode.YT;
+    public bool IsXYMode => DisplayMode == DisplayMode.XY;
+
+    public Color YTModeButtonBackground => DisplayMode == DisplayMode.YT ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+    public Color XYModeButtonBackground => DisplayMode == DisplayMode.XY ? AppRes.Color("Accent") : AppRes.Color("OscControlBg");
+
+    public ChannelInfo SelectedXChannel => Channels[Math.Clamp(XChannelIndex, 0, Channels.Count - 1)];
+    public ChannelInfo SelectedYChannel => Channels[Math.Clamp(YChannelIndex, 0, Channels.Count - 1)];
 
     public Color ReconfigButtonBackground => AppRes.Color("Accent");
 
@@ -185,6 +207,21 @@ public partial class OscilloscopeViewModel : ObservableObject
                 TriggerEdgeMode = triggerEdgeMode;
         });
         CycleTriggerChannelCommand  = new RelayCommand(CycleTriggerChannel);
+        SetDisplayModeCommand = new RelayCommand<string>(displayModeString =>
+        {
+            if (Enum.TryParse<DisplayMode>(displayModeString ?? "YT", true, out var mode))
+                DisplayMode = mode;
+        });
+        CycleXChannelCommand = new RelayCommand(() =>
+        {
+            if (Channels.Count == 0) return;
+            XChannelIndex = (XChannelIndex + 1) % Channels.Count;
+        });
+        CycleYChannelCommand = new RelayCommand(() =>
+        {
+            if (Channels.Count == 0) return;
+            YChannelIndex = (YChannelIndex + 1) % Channels.Count;
+        });
         CycleAcquisitionModeCommand = new RelayCommand(CycleAcquisitionMode);
         ReconfigCommand             = new RelayCommand(async () => await ExecuteReconfigAsync());
 
@@ -221,6 +258,9 @@ public partial class OscilloscopeViewModel : ObservableObject
         // Set initial display values
         Display.TimeDivSeconds       = TimeDivSeconds;
         Display.TriggerHorizPosition = TriggerHorizPosition;
+        Display.Mode                 = DisplayMode;
+        Display.XChannel             = XChannelIndex;
+        Display.YChannel             = YChannelIndex;
         for (int i = 0; i < ChannelCount; i++)
             Display.ChannelVoltScale[i] = Channels[i].VoltDivVolts;
 
@@ -267,6 +307,27 @@ public partial class OscilloscopeViewModel : ObservableObject
                 Device.TriggerEdgeMode = TriggerEdgeMode;
                 OnPropertyChanged(nameof(RisingEdgeButtonBackground));
                 OnPropertyChanged(nameof(FallingEdgeButtonBackground));
+                Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(DisplayMode))
+            {
+                Display.Mode = DisplayMode;
+                OnPropertyChanged(nameof(IsYTMode));
+                OnPropertyChanged(nameof(IsXYMode));
+                OnPropertyChanged(nameof(YTModeButtonBackground));
+                OnPropertyChanged(nameof(XYModeButtonBackground));
+                Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(XChannelIndex))
+            {
+                Display.XChannel = XChannelIndex;
+                OnPropertyChanged(nameof(SelectedXChannel));
+                Invalidate();
+            }
+            else if (eventArgs.PropertyName == nameof(YChannelIndex))
+            {
+                Display.YChannel = YChannelIndex;
+                OnPropertyChanged(nameof(SelectedYChannel));
                 Invalidate();
             }
             else if (eventArgs.PropertyName == nameof(AcquisitionMode))

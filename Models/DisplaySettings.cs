@@ -6,6 +6,11 @@ namespace ohmscilloscope.Models;
 /// </summary>
 public class DisplaySettings
 {
+    // Display mode and, for XY mode, which channels drive the X and Y axes.
+    public DisplayMode Mode { get; set; } = DisplayMode.YT;
+    public int XChannel { get; set; } = 0;
+    public int YChannel { get; set; } = 1;
+
     public float TimebaseX { get; set; } = 1f;
     public float[] ChannelVoltScale { get; }
     public float TimeDivSeconds { get; set; } = 1e-3f;

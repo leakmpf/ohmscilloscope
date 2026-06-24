@@ -22,6 +22,13 @@ public class OscilloscopeDrawable(
         canvas.FillColor = AppRes.Color("OscDisplayBg");
         canvas.FillRectangle(dirtyRect);
 
+        if (display.Mode == DisplayMode.XY)
+        {
+            DrawXYGrid(canvas, dirtyRect);
+            DrawXYTrace(canvas, dirtyRect);
+            return;
+        }
+
         DrawGrid(canvas, dirtyRect);
         DrawTriggerLine(canvas, dirtyRect);
         DrawTriggerPositionMarker(canvas, dirtyRect);
@@ -56,6 +63,83 @@ public class OscilloscopeDrawable(
         float centerX = rect.Left + rect.Width / 2;
         canvas.DrawLine(rect.Left, centerY, rect.Right, centerY);
         canvas.DrawLine(centerX, rect.Top, centerX, rect.Bottom);
+    }
+
+    /// <summary>
+    /// XY-mode graticule: dots at every grid intersection plus an emphasized
+    /// center cross marking the X (horizontal) and Y (vertical) zero axes.
+    /// </summary>
+    private void DrawXYGrid(ICanvas canvas, RectF rect)
+    {
+        canvas.FillColor = AppRes.Color("OscXYGridDot");
+        const float dotRadius = 1.2f;
+        for (int col = 0; col <= 10; col++)
+        {
+            float x = rect.Left + (rect.Width / 10) * col;
+            for (int row = 0; row <= 10; row++)
+            {
+                float y = rect.Top + (rect.Height / 10) * row;
+                canvas.FillCircle(x, y, dotRadius);
+            }
+        }
+
+        canvas.StrokeColor = AppRes.Color("OscXYGridCenter");
+        canvas.StrokeSize = 2;
+        float centerY = rect.Top + rect.Height / 2;
+        float centerX = rect.Left + rect.Width / 2;
+        canvas.DrawLine(rect.Left, centerY, rect.Right, centerY);
+        canvas.DrawLine(centerX, rect.Top, centerX, rect.Bottom);
+
+        // Axis labels (mirrors the "T" trigger label style).
+        canvas.FontColor = AppRes.Color("OscXYGridCenter");
+        canvas.FontSize = 10;
+        canvas.DrawString("X", rect.Right - 15, centerY + 12, 14, 14,
+            HorizontalAlignment.Center, VerticalAlignment.Center);
+        canvas.DrawString("Y", centerX + 12, rect.Top + 8, 14, 14,
+            HorizontalAlignment.Center, VerticalAlignment.Center);
+    }
+
+    /// <summary>
+    /// Plots the selected X channel against the selected Y channel, sample-by-sample
+    /// (classic XY / Lissajous trace). Reuses the YT volt-scale/offset conventions.
+    /// </summary>
+    private void DrawXYTrace(ICanvas canvas, RectF rect)
+    {
+        int xCh = Math.Clamp(display.XChannel, 0, data.ChannelCount - 1);
+        int yCh = Math.Clamp(display.YChannel, 0, data.ChannelCount - 1);
+
+        float[] xs = data[xCh];
+        float[] ys = data[yCh];
+        int count = Math.Min(xs.Length, ys.Length);
+        if (count == 0)
+            return;
+
+        float centerX = rect.Left + rect.Width / 2;
+        float centerY = rect.Top + rect.Height / 2;
+
+        // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (size [px] / 10 [div])
+        float voltScaleX = VRef / display.ChannelVoltScale[xCh];
+        float voltScaleY = VRef / display.ChannelVoltScale[yCh];
+        float offsetX = display.ChannelOffset[xCh] * rect.Width / 6;
+        float offsetY = display.ChannelOffset[yCh] * rect.Height / 6;
+
+        var path = new PathF();
+        for (int i = 0; i < count; i++)
+        {
+            float x = centerX + (xs[i] * voltScaleX * rect.Width / 10f) + offsetX;
+            float y = centerY - (ys[i] * voltScaleY * rect.Height / 10f) - offsetY;
+            x = Math.Clamp(x, rect.Left, rect.Right);
+            y = Math.Clamp(y, rect.Top, rect.Bottom);
+
+            if (i == 0)
+                path.MoveTo(x, y);
+            else
+                path.LineTo(x, y);
+        }
+
+        canvas.StrokeColor = AppRes.Color("OscXYTrace");
+        canvas.StrokeSize = 2;
+        canvas.DrawPath(path);
     }
 
     private void DrawTriggerLine(ICanvas canvas, RectF rect)

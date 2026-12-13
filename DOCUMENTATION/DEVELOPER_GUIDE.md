@@ -827,6 +827,7 @@ classDiagram
 ```mermaid
 classDiagram
     class RawFrame {
+        +uint FrameId
         +bool Discontinuity
         +short[] Channel0
         +short[] Channel1

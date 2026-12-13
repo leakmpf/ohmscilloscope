@@ -1,0 +1,1076 @@
+# Developer Guide
+
+How the app is built, how data flows through it and how it talks to the device. The diagrams are written in [Mermaid](https://mermaid.js.org). GitHub renders them directly; in an editor you may need a Mermaid extension.
+
+The firmware lives in its own repository: [joe-mer/ohmsilloscope_mC](https://github.com/joe-mer/ohmsilloscope_mC). Everything said about it here refers to its `main` branch at commit `0c97b96` (2026-12-10).
+
+## Contents
+
+1. [System overview](#1-system-overview)
+2. [Getting started](#2-getting-started)
+3. [Code structure](#3-code-structure)
+4. [UDP protocol](#4-udp-protocol)
+5. [Information flows](#5-information-flows)
+6. [Acquisition engine](#6-acquisition-engine)
+7. [Threading](#7-threading)
+8. [Class diagrams](#8-class-diagrams)
+9. [Extending the app](#9-extending-the-app)
+10. [Known limitations](#10-known-limitations)
+
+## 1. System overview
+
+```mermaid
+flowchart LR
+    subgraph device["Device"]
+        probe["Analog board<br/>coupling mux, gain potis"] --> adc["ADS7853 ADC<br/>2 x 14 bit, 400 kSPS"]
+        adc -- "I2S / DMA" --> esp["ESP32-S3<br/>WiFi access point"]
+        esp -- "GPIO, I2C" --> probe
+    end
+    subgraph client["Windows PC or Android tablet"]
+        app["OhmScilloscope app"]
+    end
+    esp -- "sample stream, UDP 12345" --> app
+    app -- "configuration, UDP 12346" --> esp
+    esp -- "acknowledgement" --> app
+```
+
+The device samples and streams without interpreting the signal. Trigger, scaling and drawing all happen in the app. Only gain and coupling are set on the device.
+
+## 2. Getting started
+
+Requirements: a .NET SDK with the MAUI workloads that can build `net10.0`.
+
+```powershell
+dotnet build ohmscilloscope.csproj -f net10.0-windows10.0.19041.0
+```
+
+```powershell
+dotnet build ohmscilloscope.csproj -f net10.0-android
+```
+
+Always pass `-f`, otherwise all target platforms are built. The Windows build does not compile `#if ANDROID` code or `Platforms/Android`, so build Android as well after changing either.
+
+There is no test project. Errors are written to `results/errors.log` in the app data directory (`FileSystem.AppDataDirectory`).
+
+### Test without the analog board
+
+The firmware can generate its own signals. The switches are in `ohmszi/main/build_flags.h`:
+
+| Flag | Effect |
+|---|---|
+| `ADC_SIM` | Streams generated samples: a sine on channel 1, a square wave on channel 2. |
+| `SIM_DIODE_CURVE` | With `ADC_SIM`: a diode curve instead, for X-Y mode. |
+| `NO_HARDWARE_FLAG` | Skips the access to the gain potis, so RECONFIG succeeds without the board. |
+| `STATS` | Prints throughput and drop counters to the serial console once per second. |
+
+All four are switched on in the referenced commit. For real measurements, switch off the first three.
+
+## 3. Code structure
+
+The app follows MVVM and uses the source generators of CommunityToolkit.Mvvm.
+
+```mermaid
+flowchart TB
+    subgraph view["View layer"]
+        Views["Views<br/>MainPage, ChannelBadge, ChannelSlider"]
+        Converters["Converters<br/>state to color"]
+        Drawing["Drawing<br/>OscilloscopeDrawable, TraceDecimator"]
+    end
+    subgraph vm["ViewModel layer"]
+        ViewModels["ViewModels<br/>OscilloscopeViewModel, ChannelViewModel"]
+    end
+    subgraph service["Service layer"]
+        Services["Services<br/>UDP, acquisition engine, dialogs"]
+    end
+    Models["Models<br/>plain data"]
+    Helpers["Helpers<br/>UnitFormat, ErrorLogger, AppRes"]
+
+    Views -- "bindings, commands" --> ViewModels
+    Views --> Converters
+    Views --> Drawing
+    Drawing -- "reads" --> Models
+    ViewModels --> Services
+    ViewModels -- "fills" --> Models
+    Services --> Models
+    Converters --> Models
+    view --> Helpers
+    vm --> Helpers
+    service --> Helpers
+```
+
+| Folder | Content | Rule |
+|---|---|---|
+| `Models/` | Enums, records and simple data classes | No UI, no logic |
+| `Services/` | Network, trigger, dialogs | Knows neither ViewModels nor Views |
+| `ViewModels/` | State and commands | Never colors, never a `Page` |
+| `Views/` | XAML with minimal code-behind | Only wiring |
+| `Converters/` | Turns state into colors | Registered in `App.xaml` |
+| `Drawing/` | Renders the display | Reads `ChannelData` and `DisplaySettings`, owns no state |
+| `Helpers/` | Formatting, logging, resources | `AppRes` only for the view layer |
+| `Platforms/` | Platform entry points and platform code | Shared code uses `partial` methods or small `#if` blocks |
+| `Resources/` | Colors, styles, fonts, icons | All colors are in `Styles/Colors.xaml` |
+
+### Startup
+
+```mermaid
+sequenceDiagram
+    participant P as Platform entry point
+    participant M as MauiProgram
+    participant DI as DI container
+    participant VM as OscilloscopeViewModel
+    participant Page as MainPage
+    participant UDP as OscilloscopeUdpService
+
+    P->>M: CreateMauiApp()
+    M->>M: ChannelSlider.RegisterOutline()
+    M->>DI: IDialogService and OscilloscopeViewModel (singleton)
+    M->>DI: MainPage (transient)
+    Note over P,DI: App creates the window with AppShell, which requests MainPage
+    DI->>VM: new OscilloscopeViewModel(dialogService)
+    VM->>VM: create AcquisitionEngine
+    VM->>UDP: new, subscribe to events, Start()
+    DI->>Page: new MainPage(viewModel)
+    Page->>Page: create OscilloscopeDrawable(Data, Display)
+```
+
+The connection is opened once and lives as long as the app. The ViewModel creates engine and UDP service itself; they are not in the DI container.
+
+## 4. UDP protocol
+
+This section describes the wire format as implemented on both sides. The relevant files are:
+
+| Topic | App | Firmware (`ohmszi/main/`) |
+|---|---|---|
+| Sample stream | `FrameAssembler.cs`, `OscilloscopeUdpService.cs` | `udp_outstream.c/.h`, `adc_streaming.c` |
+| Configuration | `OscilloscopeUdpService.cs` | `ohmszi_config.c`, `ohmszi_config_types.h` |
+| Access point | – | `wifi_ap.c/.h` |
+
+### 4.1 Network
+
+| Property | Value |
+|---|---|
+| WiFi | Access point of the device, SSID `ohmscilloscope`, WPA2, channel 6, one client |
+| Device address | `192.168.4.1` |
+| Client address | Assigned by DHCP |
+| Byte order | Little-endian, packed structures |
+
+| Port | Direction | Content |
+|---|---|---|
+| 12345 on the client | Device to app | [Sample frames](#42-sample-frame) |
+| 12346 on the device | App to device | [Configuration packet](#43-configuration-packet) |
+| Source port of the configuration packet | Device to app | [Acknowledgement](#44-acknowledgement) |
+
+There is no handshake or keep-alive. UDP does not guarantee delivery: lost sample frames are detected but never sent again.
+
+### 4.2 Sample frame
+
+1468 bytes: a 12-byte header and 364 sample pairs. With the UDP and IP headers this makes 1496 bytes, so a frame fits into one 1500-byte MTU and is never fragmented.
+
+```mermaid
+packet-beta
+title Sample frame, bit offsets
+0-31: "magic = 0xADCD0004"
+32-63: "frame_id"
+64-79: "n_pairs = 364"
+80-95: "flags"
+96-111: "pair 0: CH1"
+112-127: "pair 0: CH2"
+128-143: "pair 1: CH1"
+144-159: "pair 1: CH2"
+160-191: "... up to pair 363"
+```
+
+| Offset | Size | Field | Meaning |
+|---|---|---|---|
+| 0 | 4 | `magic` | `0xADCD0004`. Identifies the format version. |
+| 4 | 4 | `frame_id` | Counts up by 1 for every frame sent. Starts at 0 only when the device boots. |
+| 8 | 2 | `n_pairs` | Number of sample pairs. The device sends 364, the app accepts 1 to 368. |
+| 10 | 2 | `flags` | Bit 0: discontinuity. All other bits are reserved. |
+| 12 | 4 × n_pairs | samples | Alternating CH1 and CH2, each a `uint16` |
+
+**Samples** are 14-bit offset-binary ADC codes. The app normalizes them:
+
+| ADC code | Normalized value | Voltage at the ADC |
+|---|---|---|
+| 0 | −1.0 | −2.5 V |
+| 8192 | 0.0 | 0 V |
+| 16383 | just under +1.0 | just under +2.5 V |
+
+`normalized = (code − 8192) / 8192`
+
+**Example**, the first frame after boot: `04 00 CD AD` `00 00 00 00` `6C 01` `01 00` …, which is magic, frame 0, 364 pairs and the discontinuity flag.
+
+**Data rate:** at 400 000 pairs per second the device sends about 1099 frames per second, one every 0.91 ms. That is 12.9 Mbit/s of UDP payload.
+
+**The sample rate is not part of the protocol.** The app uses the constant `OscilloscopeUdpService.SampleRateHz`, which must match `SAMPLE_RATE` in the firmware (`adc_com_interface.h`). See [Known limitations](#10-known-limitations).
+
+### 4.3 Configuration packet
+
+9 bytes, sent when the user presses RECONFIG.
+
+```mermaid
+packet-beta
+title Configuration packet, bit offsets
+0-31: "magic = 0xCF000001"
+32-47: "poti1"
+48-63: "poti2"
+64-71: "mux_flags"
+```
+
+| Offset | Size | Field | Meaning |
+|---|---|---|---|
+| 0 | 4 | `magic` | `0xCF000001` |
+| 4 | 2 | `poti1` | Gain poti of channel 1, 0 to 1023 |
+| 6 | 2 | `poti2` | Gain poti of channel 2, 0 to 1023 |
+| 8 | 1 | `mux_flags` | Bits 1:0 coupling of channel 1, bits 3:2 coupling of channel 2 |
+
+Coupling is `0` for DC and `2` for AC. The values 1 and 3 were the former 50 Ω modes; the device rejects them. This leaves four valid values for `mux_flags`:
+
+| `mux_flags` | Channel 1 | Channel 2 |
+|---|---|---|
+| `0x00` | DC | DC |
+| `0x02` | AC | DC |
+| `0x08` | DC | AC |
+| `0x0A` | AC | AC |
+
+The app offers ten gain steps: 0, 114, 227, 341, 455, 568, 682, 796, 909 and 1023.
+
+**Example**, gain 114 and 1023, channel 1 DC, channel 2 AC: `01 00 00 CF` `72 00` `FF 03` `08`.
+
+### 4.4 Acknowledgement
+
+5 bytes, sent to the address and port the configuration packet came from.
+
+```mermaid
+packet-beta
+title Acknowledgement, bit offsets
+0-31: "magic = 0xCF000002"
+32-39: "status"
+```
+
+| Status | Firmware | App (`ConfigStatus`) | Meaning |
+|---|---|---|---|
+| 0 | `CFG_OK` | `Ok` | Settings applied |
+| 1 | `CFG_ERR_INVALID` | `Invalid` | Poti value above 1023 or invalid coupling bits |
+| 2 | `CFG_ERR_BUSY` | `Busy` | The ADC task did not pause within 500 ms. Nothing was changed. |
+| 3 | `CFG_ERR_POTI` | `PotiFailed` | Writing or reading back a poti failed after three tries |
+| 4 | `CFG_ERR_MUX` | `MuxFailed` | Setting the coupling switch failed |
+| 5 | `CFG_ERR_NO_HW` | `NoHardware` | Potis or coupling switch were not found at boot |
+
+The app adds three results of its own that never appear on the wire: `NoAck` (100), `SendFailed` (101) and `AlreadyRunning` (102).
+
+Older firmware sends only the 4-byte magic. The app treats this as `Ok`.
+
+### 4.5 Connection and streaming
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant ESP as ESP32-S3
+
+    Note over App: listens on UDP 12345 from startup
+    App->>ESP: the PC or tablet joins the WiFi network
+    ESP->>App: IP address by DHCP
+    Note over ESP: stream target = this address, start ADC
+    ESP->>App: frame n, discontinuity = 1
+    loop about every 0.91 ms
+        ESP->>App: frame n+1, n+2, ...
+    end
+    Note over App: live as soon as a frame arrived within the last 500 ms
+    App--xESP: client leaves the network
+    Note over ESP: stop sending, stop the ADC after 5 s
+    Note over App: no frame for 500 ms: not live, red border
+```
+
+- The device streams as soon as a client has an IP address. The app does not need to ask for it.
+- Every configuration packet with the right size and magic also makes its sender the stream target, even if its values are rejected. This covers clients with a static IP address.
+- `frame_id` keeps counting across reconnects and RECONFIG.
+
+States of the streaming task on the device:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> Streaming: client got an IP address<br/>or sent a configuration
+    Streaming --> Waiting: client left
+    Streaming --> Streaming: new configuration, or more than 200 ms behind<br/>drop old samples, set discontinuity
+```
+
+If the WiFi transmit buffers are full, the device repeats the same frame with the same `frame_id`.
+
+### 4.6 RECONFIG
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant VM as OscilloscopeViewModel
+    participant UDP as OscilloscopeUdpService
+    participant Cfg as ESP config task
+    participant ADC as ESP ADC task
+
+    User->>VM: RECONFIG
+    VM->>UDP: SendConfigAndWaitAckAsync(...)
+    UDP->>Cfg: configuration packet (9 bytes) to port 12346
+    Note over UDP: waits up to 3 s
+    alt wrong size or magic
+        Note over Cfg: ignored, no answer
+        UDP-->>VM: NoAck after 3 s
+    else values invalid or hardware missing
+        Cfg->>UDP: ACK with status 1 or 5
+        UDP-->>VM: Invalid or NoHardware
+    else valid
+        Cfg->>ADC: request pause
+        alt ADC task paused within 500 ms
+            ADC-->>Cfg: at checkpoint
+            Note over Cfg: mark old samples as outdated,<br/>write potis, set coupling, settle for 5 ms
+            Cfg->>ADC: resume
+            Cfg->>UDP: ACK with status 0, 3 or 4
+        else timeout
+            Cfg->>ADC: cancel request
+            Cfg->>UDP: ACK with status 2
+        end
+        Note over UDP: on Ok: FrameAssembler.Reset()
+        UDP-->>VM: ConfigStatus
+    end
+    VM-->>User: unlock RUN and SINGLE, or show the error
+```
+
+- Only one RECONFIG runs at a time. A second one returns `AlreadyRunning` at once.
+- Each RECONFIG uses a new source port, so a late answer to an earlier one cannot be mistaken for the current one.
+- The app does not retry. After `NoAck` the settings may have been applied, because the answer itself can get lost. Sending the same configuration again is safe.
+
+### 4.7 How the app checks the stream
+
+`FrameAssembler` checks every packet. A direct WiFi connection delivers packets in order, so there is no reorder buffer: a gap counts as lost at once.
+
+```mermaid
+flowchart TD
+    packet["Packet received"] --> valid{"Magic, n_pairs<br/>and length valid?"}
+    valid -- no --> invalid["Invalid + 1, drop"]
+    valid -- yes --> first{"First frame since<br/>start or reset?"}
+    first -- yes --> discontinuity["Discontinuity"]
+    first -- no --> delta{"delta = frame_id − last id"}
+    delta -- "1" --> accept["Contiguous, unless<br/>the device set the flag"]
+    delta -- "greater than 1" --> lost["Lost + (delta − 1)"] --> discontinuity
+    delta -- "0 to −999" --> late["Late + 1, drop"]
+    delta -- "−1000 or less" --> restart["Device was restarted"] --> discontinuity
+    accept --> out["FrameReady(RawFrame)"]
+    discontinuity --> out
+```
+
+A discontinuity makes the engine discard the running capture, so a picture never contains a gap.
+
+Frames that the device skips on purpose leave no gap in `frame_id`, because only sent frames are counted. The discontinuity flag is the only sign of them.
+
+## 5. Information flows
+
+### 5.1 From the signal to the screen
+
+```mermaid
+flowchart TD
+    subgraph esp["ESP32-S3"]
+        dma["I2S DMA<br/>blocks of 512 samples"] -- "adc_buffer_copy_task" --> ring["Ring buffer in PSRAM<br/>2 M samples"]
+        ring -- "udp_server_task" --> frame["Sample frame"]
+    end
+    subgraph receive["Receive task"]
+        socket["UdpReceiver<br/>socket buffer 4 MB"]
+    end
+    subgraph process["Process task"]
+        assembler["FrameAssembler<br/>validate, check order"]
+        service["OscilloscopeUdpService<br/>normalize to ±1.0"]
+        engine["AcquisitionEngine<br/>trigger and capture"]
+        assembler -- "RawFrame" --> service
+        service -- "ReceivedFrame" --> engine
+    end
+    subgraph main["Main thread"]
+        vm["OscilloscopeViewModel"]
+        models["ChannelData<br/>DisplaySettings"]
+        drawable["OscilloscopeDrawable"]
+        vm -- "fills" --> models
+        vm -- "DisplayInvalidated" --> page["MainPage"]
+        page -- "Invalidate, Draw" --> drawable
+        drawable -- "reads" --> models
+    end
+    frame -- "UDP 12345" --> socket
+    socket -- "byte[], queue of 4096 packets" --> assembler
+    engine -- "AcquisitionResult, only the newest" --> vm
+```
+
+| Type | Content | Lifetime |
+|---|---|---|
+| `byte[]` | One datagram | New for every packet |
+| `RawFrame` | ADC codes of both channels | New for every packet |
+| `ReceivedFrame` | Normalized samples | **Reused.** Valid only during the event call |
+| `AcquisitionResult` | One finished capture | New for every capture, owns its arrays |
+| `ChannelData` | The samples on the display | Lives as long as the ViewModel |
+
+### 5.2 From a control to the screen
+
+Example: the user moves the trigger level.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Slider
+    participant VM as OscilloscopeViewModel
+    participant DS as DisplaySettings
+    participant Eng as AcquisitionEngine
+    participant Page as MainPage
+    participant D as OscilloscopeDrawable
+
+    User->>Slider: drag
+    Slider->>VM: TriggerLevel (two-way binding)
+    VM->>VM: OnTriggerLevelChanged
+    VM->>DS: TriggerLevel
+    VM->>Eng: Configure(AcquisitionSettings)
+    Note over Eng: applies at the start of the next cycle
+    VM->>Page: DisplayInvalidated
+    Page->>D: Invalidate, then Draw
+    D->>DS: read
+    Note over D: the trigger line moves at once,<br/>the waveform follows with the next capture
+```
+
+Where each setting goes:
+
+| Setting | Display | Engine | Device |
+|---|:---:|:---:|:---:|
+| Display mode, X and Y channel | ✓ | | |
+| Visibility, position, Volt/Div | ✓ | | |
+| H-Pos | ✓ | | |
+| Time/Div, trigger channel, trigger level | ✓ | ✓ | |
+| Edge, holdoff | | ✓ | |
+| Gain, coupling | | | ✓ with RECONFIG |
+
+### 5.3 Acquisition mode and border color
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Stop
+    Stop --> Run: button, after<br/>a successful RECONFIG
+    Run --> Single: button
+    Single --> Stop: button, or first<br/>triggered capture
+```
+
+`AcquisitionDisplayState` is what the display shows. `DisplayBorderColorConverter` turns it into the border color.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NoData
+    NoData --> Stopped: data arrives, mode Stop
+    NoData --> Searching: data arrives, mode Run or Single
+    Stopped --> Searching: Run
+    Searching --> TriggerFound: capture with trigger
+    Searching --> NoTriggerFound: capture without trigger
+    TriggerFound --> NoTriggerFound: capture without trigger
+    NoTriggerFound --> TriggerFound: capture with trigger
+    TriggerFound --> Stopped: Stop
+    NoTriggerFound --> Stopped: Stop
+    Searching --> Stopped: Stop
+    TriggerFound --> Searching: Run switched to Single
+    NoTriggerFound --> Searching: Run switched to Single
+    note right of NoData
+        Entered from every state when
+        no frame arrives for 500 ms
+    end note
+```
+
+## 6. Acquisition engine
+
+`AcquisitionEngine` works like the deep memory of a digital oscilloscope. It fills three buffers of the same size: 100 divisions, at least 128 samples and at most 5 seconds.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PreFilling
+    PreFilling --> Searching: pre buffer full
+    Searching --> PostCapture: trigger edge found
+    Searching --> Searching: search buffer full, no edge<br/>NoTriggerFound, search buffer becomes pre buffer
+    PostCapture --> PreFilling: post buffer full<br/>TriggerFound
+    note right of PreFilling
+        Entered from every state after a discontinuity,
+        a reset request or a new buffer size
+    end note
+```
+
+Layout of a triggered result in `AcquisitionResult.DisplaySamples`:
+
+```mermaid
+flowchart LR
+    pre["Pre buffer<br/>100 div"] --- search["Search buffer<br/>up to the trigger sample<br/>0 to 100 div"] --- trigger(["TriggerPointIndex"]) --- post["Post buffer<br/>100 div"]
+```
+
+- **Edge detection** is a strategy: `RisingEdgeDetector` looks for `previous <= level && current > level`, `FallingEdgeDetector` for the opposite.
+- **Sub-sample offset:** the signal crosses the level between two samples. The engine interpolates the exact position (`TriggerSubSampleOffset`), and the drawable shifts the waveform by it. Without this, the picture would jitter by up to one sample.
+- **Holdoff** runs on the whole stream, also while a capture fills its buffers. Each edge after the holdoff starts the next holdoff. This keeps captures at the same point of a repeating signal.
+- **`NoTriggerFound`** is reported only if the trigger was armed for the whole search buffer.
+- **`ShouldBuildResult`** lets the ViewModel skip results it could not show anyway. The limit is about 60 results per second. SINGLE never skips.
+
+### Drawing
+
+`OscilloscopeDrawable` converts a sample into a vertical position:
+
+`y = center − sample × 2.5 V / VoltDiv × height / 10 − offset × height / 10`
+
+Every path point is a native call on Android. With more than two samples per pixel column, `TraceDecimator` therefore keeps only the minimum and maximum of each column, so that short peaks stay visible. The X-Y trace is limited to 8000 points.
+
+## 7. Threading
+
+| Thread | Runs | Rules |
+|---|---|---|
+| Receive task | `UdpReceiver.ReceiveLoop` | Only receives and queues. Never waits for processing. |
+| Process task | `ProcessPacket`, `FrameReceived`, `FeedSamples`, `ResultReady` | No UI access. An escaping exception would end the stream. |
+| Monitor task | `MonitorDataLiveStatus` | Checks for live data every 100 ms, publishes statistics every second |
+| Main thread | ViewModels, views, drawing | Never runs the engine |
+
+```mermaid
+sequenceDiagram
+    participant P as Process task
+    participant Slot as _latestResult
+    participant M as Main thread
+
+    P->>Slot: store result 1
+    P->>M: queue ShowLatestResult
+    Note over M: busy
+    P->>Slot: SINGLE only: newer result replaces the old one
+    Note over P: no second call is queued
+    M->>Slot: take the newest result
+    M->>M: update models, redraw
+```
+
+- The ViewModel talks to the engine only through `Configure()` and `RequestReset()`. Both leave a request that the process task picks up.
+- `_feedMode` is the copy of the acquisition mode for the process task. In SINGLE the process task sets it to Stop itself, so no later capture can replace the triggered one.
+- If processing falls behind, the queue drops its oldest packets. `QueueDrops` counts them.
+
+## 8. Class diagrams
+
+`+` is public, `-` private and `$` static (underlined). Properties and commands generated by CommunityToolkit.Mvvm are shown like written ones. Private members are shown only where they help to understand the class.
+
+### 8.1 Overview
+
+```mermaid
+classDiagram
+    direction TB
+    MainPage --> OscilloscopeViewModel : BindingContext
+    MainPage --> OscilloscopeDrawable : creates
+    MainPage *-- ChannelBadge
+    MainPage *-- ChannelSlider
+    OscilloscopeViewModel *-- "2" ChannelViewModel
+    OscilloscopeViewModel *-- ChannelData
+    OscilloscopeViewModel *-- DisplaySettings
+    OscilloscopeViewModel --> IDialogService
+    OscilloscopeViewModel --> OscilloscopeUdpService : creates
+    OscilloscopeViewModel --> AcquisitionEngine : creates
+    OscilloscopeDrawable --> ChannelData : reads
+    OscilloscopeDrawable --> DisplaySettings : reads
+    OscilloscopeUdpService *-- UdpReceiver
+    OscilloscopeUdpService *-- FrameAssembler
+    AcquisitionEngine --> ITriggerDetector
+    AcquisitionEngine ..> AcquisitionResult : raises
+```
+
+### 8.2 App and views
+
+```mermaid
+classDiagram
+    class MauiProgram {
+        <<static>>
+        +CreateMauiApp()$ MauiApp
+    }
+    class App {
+        #CreateWindow(IActivationState) Window
+    }
+    class AppShell
+    class MainPage {
+        -OscilloscopeViewModel _viewModel
+        +MainPage(OscilloscopeViewModel viewModel)
+        #OnAppearing()
+        #OnDisappearing()
+        -OnDisplayInvalidated()
+    }
+    class ChannelBadge {
+        +BindableProperty ChannelProperty$
+        +BindableProperty CommandProperty$
+        +ChannelViewModel Channel
+        +ICommand Command
+    }
+    class ChannelSlider {
+        <<partial>>
+        +BindableProperty OutlineColorProperty$
+        +Color OutlineColor
+        +RegisterOutline()$
+        -ApplyOutline(ISliderHandler, ChannelSlider)$
+    }
+    class FocusOnVisibleBehavior {
+        #OnAttachedTo(Entry)
+        #OnDetachingFrom(Entry)
+    }
+    Application <|-- App
+    Shell <|-- AppShell
+    ContentPage <|-- MainPage
+    ContentView <|-- ChannelBadge
+    Slider <|-- ChannelSlider
+    Behavior~Entry~ <|-- FocusOnVisibleBehavior
+    MauiProgram ..> App : starts
+    MauiProgram ..> ChannelSlider : RegisterOutline
+    App ..> AppShell : creates
+    AppShell ..> MainPage : route
+    MainPage *-- ChannelBadge
+    MainPage *-- ChannelSlider
+    MainPage *-- FocusOnVisibleBehavior
+```
+
+`ApplyOutline` is implemented only for Windows, in `Platforms/Windows/ChannelSlider.Windows.cs`.
+
+### 8.3 ViewModels
+
+```mermaid
+classDiagram
+    class OscilloscopeViewModel {
+        +int ChannelCount$
+        +float[] TimeDivSteps$
+        +float[] HoldoffSteps$
+        +ChannelData Data
+        +DisplaySettings Display
+        +ObservableCollection~ChannelViewModel~ Channels
+        +AcquisitionMode AcquisitionMode
+        +AcquisitionDisplayState AcquisitionDisplayState
+        +bool IsReconfigDone
+        +bool IsDataLive
+        +string DiagnosticsText
+        +DisplayMode DisplayMode
+        +int XChannelIndex
+        +int YChannelIndex
+        +float TimeDivSeconds
+        +float TimeDivSliderLogValue
+        +int TriggerChannel
+        +float TriggerLevel
+        +TriggerEdgeMode TriggerEdgeMode
+        +float TriggerHorizPosition
+        +float HoldoffSeconds
+        +event DisplayInvalidated
+        +CycleAcquisitionModeCommand
+        +ReconfigCommand
+        +SetDisplayModeCommand
+        +CycleXChannelCommand
+        +CycleYChannelCommand
+        +IncreaseTimeDivCommand
+        +DecreaseTimeDivCommand
+        +ShowTimeDivEntryCommand
+        +CommitTimeDivEntryCommand
+        +CycleTriggerChannelCommand
+        +SetTriggerEdgeCommand
+        +IncreaseHoldoffCommand
+        +DecreaseHoldoffCommand
+        +ShowHoldoffEntryCommand
+        +CommitHoldoffEntryCommand
+        -ConnectToOscilloscope()
+        -PushEngineSettings()
+        -CanShowResult() bool
+        -OnResultReady(AcquisitionResult)
+        -ShowLatestResult()
+    }
+    class ChannelViewModel {
+        +int Index
+        +string DisplayNumber
+        +bool IsVisible
+        +float PositionOffset
+        +float OffsetSliderValue
+        +CouplingMode Coupling
+        +int GainIndex
+        +ushort GainValue
+        +float VoltDivVolts
+        +float VoltDivSliderLogValue
+        +ToggleVisibilityCommand
+        +OffsetDragCompletedCommand
+        +SetCouplingCommand
+        +IncreaseGainCommand
+        +DecreaseGainCommand
+        +IncreaseVoltDivCommand
+        +DecreaseVoltDivCommand
+        +ShowVoltDivEntryCommand
+        +CommitVoltDivEntryCommand
+        -QuantizeVoltDiv(float volts, bool roundUp)$ float
+    }
+    ObservableObject <|-- OscilloscopeViewModel
+    ObservableObject <|-- ChannelViewModel
+    OscilloscopeViewModel *-- "2" ChannelViewModel : Channels
+    OscilloscopeViewModel --> IDialogService
+    OscilloscopeViewModel --> OscilloscopeUdpService
+    OscilloscopeViewModel --> AcquisitionEngine
+```
+
+Not shown: properties that only derive a text or flag for the view, such as `TimeDivText`, `IsYTMode` or `CanIncreaseHoldoff`, and the state of the tap-to-edit fields.
+
+### 8.4 Services: receiving and configuration
+
+```mermaid
+classDiagram
+    class OscilloscopeUdpService {
+        +int SampleRateHz$
+        +int DataPort$
+        +uint AckMagic$
+        +bool IsDataLive
+        +event FrameReceived(ReceivedFrame)
+        +event ConnectionError(string)
+        +event DataLiveStatusChanged(bool)
+        +event StatsUpdated(UdpStreamStats)
+        +Start()
+        +Stop()
+        +SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode ch1, CouplingMode ch2) Task~ConfigStatus~
+        +Dispose()
+        -HandleFrameReady(RawFrame)
+        -MonitorDataLiveStatus(CancellationToken) Task
+    }
+    class UdpReceiver {
+        +long QueueDrops
+        +long SocketErrors
+        +event PacketReceived(byte[])
+        +UdpReceiver(int port)
+        +Start()
+        +Stop()
+        +Dispose()
+        -ReceiveLoop(CancellationToken) Task
+        -ProcessLoop(CancellationToken) Task
+    }
+    class FrameAssembler {
+        +long Lost
+        +long Late
+        +long Invalid
+        +event FrameReady(RawFrame)
+        +ProcessPacket(byte[] data)
+        +Reset()
+    }
+    class UdpStreamStats {
+        <<record struct>>
+        +int PacketsPerSecond
+        +long Lost
+        +long QueueDrops
+        +long Late
+        +long Invalid
+        +long SocketErrors
+    }
+    class WifiStreamLock {
+        <<static, Android>>
+        +Acquire()$
+        +Release()$
+    }
+    IDisposable <|.. OscilloscopeUdpService
+    IDisposable <|.. UdpReceiver
+    OscilloscopeUdpService *-- UdpReceiver
+    OscilloscopeUdpService *-- FrameAssembler
+    UdpReceiver ..> FrameAssembler : PacketReceived
+    OscilloscopeUdpService ..> UdpStreamStats : publishes
+    OscilloscopeUdpService ..> WifiStreamLock : while live
+    FrameAssembler ..> RawFrame : creates
+    OscilloscopeUdpService ..> ReceivedFrame : reuses one
+    OscilloscopeUdpService ..> ConfigStatus : returns
+```
+
+### 8.5 Services: acquisition and dialogs
+
+```mermaid
+classDiagram
+    class AcquisitionEngine {
+        -AcquisitionPhase _phase
+        -float[][] _preBuffer
+        -float[][] _searchBuffer
+        -float[][] _postBuffer
+        +event ResultReady(AcquisitionResult)
+        +Func~bool~ ShouldBuildResult
+        +AcquisitionEngine(int channelCount, int sampleRateHz, AcquisitionSettings settings)
+        +Configure(AcquisitionSettings settings)
+        +RequestReset()
+        +FeedSamples(ReceivedFrame frame)
+        -FeedPreFilling(...) int
+        -FeedSearching(...) int
+        -FeedPostCapture(...) int
+        -TrackTriggerEvents(...)
+    }
+    class AcquisitionPhase {
+        <<enumeration>>
+        PreFilling
+        Searching
+        PostCapture
+    }
+    class AcquisitionSettings {
+        <<record>>
+        +float TimeDivSeconds
+        +int TriggerChannelIndex
+        +float TriggerLevel
+        +ITriggerDetector Detector
+        +float HoldoffSeconds
+    }
+    class ITriggerDetector {
+        <<interface>>
+        +FindEdge(ReadOnlySpan~float~ samples, float previous, float triggerLevel) int
+    }
+    class RisingEdgeDetector
+    class FallingEdgeDetector
+    class IDialogService {
+        <<interface>>
+        +ShowAlertAsync(string title, string message, string cancel) Task
+    }
+    class DialogService
+    ITriggerDetector <|.. RisingEdgeDetector
+    ITriggerDetector <|.. FallingEdgeDetector
+    IDialogService <|.. DialogService
+    AcquisitionEngine *-- AcquisitionPhase
+    AcquisitionEngine ..> AcquisitionSettings : applies
+    AcquisitionSettings --> ITriggerDetector
+    AcquisitionEngine --> ITriggerDetector : uses
+    AcquisitionEngine ..> ReceivedFrame : consumes
+    AcquisitionEngine ..> AcquisitionResult : creates
+```
+
+### 8.6 Models
+
+```mermaid
+classDiagram
+    class RawFrame {
+        +bool Discontinuity
+        +short[] Channel0
+        +short[] Channel1
+    }
+    class ReceivedFrame {
+        +int Rate
+        +float[][] Samples
+        +int Count
+        +bool Discontinuity
+    }
+    class AcquisitionResult {
+        <<record>>
+        +AcquisitionDisplayState State
+        +float[][] DisplaySamples
+        +bool DisplayFromEnd
+        +int TriggerPointIndex
+        +float TriggerSubSampleOffset
+    }
+    class ChannelData {
+        +int ChannelCount
+        +int RateHz
+        +this[int channel] float[]
+    }
+    class DisplaySettings {
+        +DisplayMode Mode
+        +int XChannel
+        +int YChannel
+        +float TimeDivSeconds
+        +bool DisplayFromEnd
+        +int TriggerChannel
+        +float TriggerLevel
+        +float TriggerHorizPosition
+        +int TriggerPointIndex
+        +float TriggerSubSampleOffset
+        +bool[] ChannelVisible
+        +float[] ChannelOffset
+        +float[] ChannelVoltScale
+    }
+    class AcquisitionDisplayState {
+        <<enumeration>>
+        NoData
+        Stopped
+        Searching
+        NoTriggerFound
+        TriggerFound
+    }
+    class AcquisitionMode {
+        <<enumeration>>
+        Stop
+        Run
+        Single
+    }
+    class DisplayMode {
+        <<enumeration>>
+        YT
+        XY
+    }
+    class TriggerEdgeMode {
+        <<enumeration>>
+        Rising
+        Falling
+    }
+    class CouplingMode {
+        <<enumeration>>
+        DC = 0
+        AC = 2
+    }
+    class ConfigStatus {
+        <<enumeration>>
+        Ok = 0
+        Invalid = 1
+        Busy = 2
+        PotiFailed = 3
+        MuxFailed = 4
+        NoHardware = 5
+        NoAck = 100
+        SendFailed = 101
+        AlreadyRunning = 102
+    }
+    RawFrame ..> ReceivedFrame : normalized into
+    ReceivedFrame ..> AcquisitionResult : captured into
+    AcquisitionResult ..> ChannelData : samples
+    AcquisitionResult ..> DisplaySettings : trigger position
+    AcquisitionResult --> AcquisitionDisplayState
+    DisplaySettings --> DisplayMode
+```
+
+### 8.7 Drawing, converters and helpers
+
+```mermaid
+classDiagram
+    direction LR
+    class OscilloscopeDrawable {
+        +OscilloscopeDrawable(ChannelData data, DisplaySettings display)
+        +Draw(ICanvas canvas, RectF dirtyRect)
+        -DrawGrid(...)
+        -DrawChannel(...)
+        -DrawTriggerLine(...)
+        -DrawTriggerPositionMarker(...)
+        -DrawZeroMarkers(...)
+        -DrawXYGrid(...)
+        -DrawXYTrace(...)
+    }
+    class TraceDecimator {
+        <<static>>
+        +SelectMinMax(ReadOnlySpan~float~ samples, int columns, Span~int~ indices)$ int
+    }
+    class AppRes {
+        <<static>>
+        +Color(string key)$ Color
+        +ChannelColor(int channelIndex)$ Color
+    }
+    class ConverterColor {
+        <<static>>
+        +ForTarget(Color color, Type targetType)$ object
+    }
+    class BoolToColorConverter {
+        +Color TrueColor
+        +Color FalseColor
+    }
+    class InvertedBoolConverter
+    class AcquisitionModeColorConverter
+    class BoolToChannelColorConverter
+    class DisplayBorderColorConverter
+    class UnitFormat {
+        <<static>>
+        +FormatTimeDiv(float seconds)$ string
+        +FormatHoldoff(float seconds)$ string
+        +FormatVoltDiv(float volts)$ string
+        +ParseSeconds(string text)$ float?
+        +ParseVolts(string text)$ float?
+    }
+    class ErrorLogger {
+        <<static>>
+        +LogErrorAsync(string message, Exception exception)$ Task
+    }
+    IDrawable <|.. OscilloscopeDrawable
+    OscilloscopeDrawable ..> TraceDecimator
+    OscilloscopeDrawable ..> AppRes
+    IValueConverter <|.. BoolToColorConverter
+    IValueConverter <|.. InvertedBoolConverter
+    IValueConverter <|.. AcquisitionModeColorConverter
+    IMultiValueConverter <|.. BoolToChannelColorConverter
+    IMultiValueConverter <|.. DisplayBorderColorConverter
+    AcquisitionModeColorConverter ..> AppRes
+    BoolToChannelColorConverter ..> AppRes
+    BoolToChannelColorConverter ..> ConverterColor
+    DisplayBorderColorConverter ..> AppRes
+    DisplayBorderColorConverter ..> ConverterColor
+```
+
+`UnitFormat` is used by both ViewModels, `ErrorLogger` by the services and the main ViewModel.
+
+### 8.8 Platform entry points
+
+These classes come from the MAUI template. Each one only starts `MauiProgram.CreateMauiApp()`.
+
+```mermaid
+classDiagram
+    direction LR
+    class MainActivity {
+        <<Android>>
+    }
+    class MainApplication {
+        <<Android>>
+        #CreateMauiApp() MauiApp
+    }
+    class WinUIApp["WinUI.App"] {
+        <<Windows>>
+        #CreateMauiApp() MauiApp
+    }
+    class AppDelegate {
+        <<iOS, Mac Catalyst>>
+        #CreateMauiApp() MauiApp
+    }
+    class Program {
+        <<iOS, Mac Catalyst>>
+        -Main(string[] args)$
+    }
+    MauiAppCompatActivity <|-- MainActivity
+    MauiApplication <|-- MainApplication
+    MauiWinUIApplication <|-- WinUIApp
+    MauiUIApplicationDelegate <|-- AppDelegate
+    Program ..> AppDelegate : starts
+    MainApplication ..> MauiProgram
+    WinUIApp ..> MauiProgram
+    AppDelegate ..> MauiProgram
+```
+
+`MainActivity` locks the app to landscape.
+
+## 9. Extending the app
+
+### Add a display setting
+
+1. Add a property to `DisplaySettings`.
+2. Add an `[ObservableProperty]` field to `OscilloscopeViewModel`.
+3. Pass the value on in its change hook and request a redraw:
+
+   ```csharp
+   partial void OnXChannelIndexChanged(int value)
+   {
+       Display.XChannel = value;
+       Invalidate();
+   }
+   ```
+
+4. Read it in `OscilloscopeDrawable`.
+5. Add the control to `MainPage.xaml`. Use the styles and colors from `Resources/Styles`.
+
+### Add a command
+
+Put `[RelayCommand]` on a private method. The generator creates the command from its name, here `SetTriggerEdgeCommand`:
+
+```csharp
+[RelayCommand]
+private void SetTriggerEdge(TriggerEdgeMode mode) => TriggerEdgeMode = mode;
+```
+
+### Add a trigger type
+
+1. Implement `ITriggerDetector`. Keep the class stateless, because instances are shared between threads.
+2. Add a value to `TriggerEdgeMode`.
+3. Choose the detector in `OscilloscopeViewModel.CurrentEngineSettings()`.
+4. Add a button next to **Rising** and **Falling**.
+
+The sub-sample interpolation in `FeedSearching` assumes that the signal crosses `TriggerLevel` at the trigger sample. Adjust it if this is not true for the new type.
+
+### Add a trigger setting
+
+Extend the `AcquisitionSettings` record, apply it in the constructor and in `ApplyPendingSettings()` of the engine, and call `PushEngineSettings()` from the change hook.
+
+### Change the protocol
+
+Always change app and firmware together. If the frame layout changes, also change `FRAME_MAGIC` and `FrameAssembler.FrameMagic`. Old versions then show up as `invalid` packets instead of wrong pictures.
+
+### Add more channels
+
+Changing `ChannelCount` is not enough. Two channels are fixed in the frame layout, the configuration packet, `RawFrame`, `FrameAssembler`, `OscilloscopeUdpService` and `ReconfigAsync()`. Engine, models, drawing and the channel list already work with any number, and colors for four channels exist.
+
+## 10. Known limitations
+
+- **Sample rate mismatch is not detected.** The frame does not contain the rate. The firmware branch `dev_500ksps` samples at 500 kSPS with the same frame magic. The app would accept its frames and show all times 25 % too long, until `SampleRateHz` is changed to match.
+- **Some losses inside the device are invisible.** If the device drops a DMA block because its queue or ring buffer is full, it only counts this (`dma_queue_drops`, `ring_overflow_count`). The stream then contains a gap without a discontinuity flag.
+- **Short dropout after a quick device restart.** If the device restarts before it has sent 1000 frames, the app treats the new frames as late until they pass the last known `frame_id`. This takes less than a second.
+- **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.
+- **`python_helper/config_test.py` in the firmware repository is outdated.** It expects the old frame magic `0xADCD0003`, so its stream monitor sees no frames. It also offers the 50 Ω modes that the device rejects. `udp_reader.py` is up to date.

@@ -1,144 +1,121 @@
 ﻿using System.Buffers.Binary;
 using ohmscilloscope.Models;
 
-namespace ohmscilloscope.Services
+namespace ohmscilloscope.Services;
+
+/// <summary>
+/// Validates stream packets and checks the frame-id sequence.
+/// Single-hop WiFi delivers in order, so there is no reorder buffer and no timeout:
+/// a gap in the frame ids is reported as a discontinuity instead of being waited for.
+///
+/// Packet layout (little-endian): magic(4) frameId(4) nPairs(2) flags(2), then
+/// nPairs × (CH1 uint16, CH2 uint16).
+/// </summary>
+public class FrameAssembler
 {
-    public class FrameAssembler
+    private const uint   FrameMagic        = 0xADCD0004;   // 1.4 KB unfragmented frames
+    private const int    HeaderSize        = 12;
+    private const int    MaxPairs          = 368;          // the ESP sends 364
+    private const int    RestartThreshold  = 1000;         // frames; a jump back further = ESP restarted
+    private const ushort FlagDiscontinuity = 0x0001;
+
+    private readonly object _lock = new();
+    private uint? _lastId;
+
+    // Counters: written under the lock, read by the stats monitor without it.
+    private long _lost;
+    private long _late;
+    private long _invalid;
+
+    public event Action<RawFrame>? FrameReady;
+
+    /// <summary>Frame ids that never arrived.</summary>
+    public long Lost => Interlocked.Read(ref _lost);
+
+    /// <summary>Late or duplicate frames (dropped).</summary>
+    public long Late => Interlocked.Read(ref _late);
+
+    /// <summary>Packets with a wrong magic or length.</summary>
+    public long Invalid => Interlocked.Read(ref _invalid);
+
+    public void ProcessPacket(byte[] data)
     {
-        private const uint FRAME_MAGIC = 0xADCD0003;
-        private const int HEADER_SIZE = 12;
-        private const int FRAME_DATA_BYTES = 8192;
-        private const int WINDOW = 64;
-        private const int SAMPLES = 4096;
+        RawFrame frame;
 
-        private readonly ReceiveFrame?[] _buffer = new ReceiveFrame?[WINDOW];
-        private readonly uint[] _ids = new uint[WINDOW];
-
-        private uint? _expectedId;
-        private DateTime _timeout;
-
-        // Guards _buffer, _ids, _expectedId and _timeout against concurrent
-        // access from the background ReceiveLoop and CheckTimeoutLoop threads.
-        private readonly object _lock = new();
-
-        public event Action<ReceiveFrame>? FrameReady;
-
-        public void ProcessPacket(byte[] data)
+        lock (_lock)
         {
-            lock (_lock)
+            if (data.Length < HeaderSize)
             {
-            if (data.Length < HEADER_SIZE) return;
-
-            // 12-byte header: magic[4] frameId[4] nPairs[2] flags[2]. Only magic
-            // (validated) and frameId (reorder key) are consumed; nPairs/flags unused.
-            uint magic = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(0, 4));
-            if (magic != FRAME_MAGIC) return;
-
-            uint frameId = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4, 4));
-
-            if (data.Length != HEADER_SIZE + FRAME_DATA_BYTES) return;
-
-            var samples = new ushort[SAMPLES];
-            Buffer.BlockCopy(data, HEADER_SIZE, samples, 0, FRAME_DATA_BYTES);
-
-            var frame = new ReceiveFrame
-            {
-                FrameId = frameId,
-                Channel0 = ExtractChannel(samples, 0),
-                Channel1 = ExtractChannel(samples, 1)
-            };
-
-            HandleFrame(frame);
-            } // end lock
-        }
-
-        private void HandleFrame(ReceiveFrame frame)
-        {
-            if (_expectedId == null)
-            {
-                _expectedId = frame.FrameId;
-                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
-            }
-
-            if (frame.FrameId < _expectedId)
+                Interlocked.Increment(ref _invalid);
                 return;
-
-            if (frame.FrameId >= _expectedId + WINDOW)
-            {
-                _expectedId = frame.FrameId;
-                Array.Clear(_buffer);
-                Array.Clear(_ids);
             }
 
-            int slot = (int)(frame.FrameId % WINDOW);
-            _buffer[slot] = frame;
-            _ids[slot] = frame.FrameId;
+            uint   magic   = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(0, 4));
+            uint   frameId = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4, 4));
+            ushort nPairs  = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(8, 2));
+            ushort flags   = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10, 2));
 
-            Flush();
-
-            if (_timeout == default)
-                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
-        }
-
-        private void Flush()
-        {
-            while (true)
+            if (magic != FrameMagic || nPairs == 0 || nPairs > MaxPairs ||
+                data.Length != HeaderSize + nPairs * 4)
             {
-                int slot = (int)(_expectedId! % WINDOW);
-
-                if (_buffer[slot]?.FrameId != _expectedId)
-                    break;
-
-                var frame = _buffer[slot]!;
-                _buffer[slot] = null;
-
-                FrameReady?.Invoke(frame);
-
-                _expectedId++;
-                _timeout = DateTime.UtcNow.AddMilliseconds(1000);
+                Interlocked.Increment(ref _invalid);
+                return;
             }
-        }
 
-        /// <summary>
-        /// Resets the assembler to its initial state. Call this whenever the ESP
-        /// resets its own frame counter (e.g. after a RECONFIG that resets frame_id to 0),
-        /// so the next incoming frame is accepted unconditionally.
-        /// </summary>
-        public void Reset()
-        {
-            lock (_lock)
+            bool discontinuity = (flags & FlagDiscontinuity) != 0;
+
+            if (_lastId is uint last)
             {
-                _expectedId = null;
-                _timeout = default;
-                Array.Clear(_buffer);
-                Array.Clear(_ids);
-            }
-        }
+                int delta = unchecked((int)(frameId - last));
 
-        public void CheckTimeout()
-        {
-            lock (_lock)
-            {
-                if (_expectedId == null) return;
-
-                if (DateTime.UtcNow > _timeout)
+                if (delta <= 0 && delta > -RestartThreshold)
                 {
-                    _expectedId++;
-                    _timeout = DateTime.UtcNow.AddMilliseconds(1000);
-                    Flush();
+                    Interlocked.Increment(ref _late);   // late or duplicate: drop
+                    return;
+                }
+                if (delta > 1)
+                {
+                    Interlocked.Add(ref _lost, delta - 1);   // gap in the stream
+                    discontinuity = true;
+                }
+                else if (delta <= -RestartThreshold)
+                {
+                    discontinuity = true;                    // the ESP restarted its counter
                 }
             }
+            else
+            {
+                discontinuity = true;                        // first frame after start/reset
+            }
+            _lastId = frameId;
+
+            frame = new RawFrame
+            {
+                FrameId       = frameId,
+                Discontinuity = discontinuity,
+                Channel0      = new short[nPairs],
+                Channel1      = new short[nPairs],
+            };
+
+            var payload = data.AsSpan(HeaderSize);
+            for (int i = 0; i < nPairs; i++)
+            {
+                frame.Channel0[i] = (short)BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(i * 4, 2));
+                frame.Channel1[i] = (short)BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(i * 4 + 2, 2));
+            }
         }
 
-        private static short[] ExtractChannel(ushort[] samples, int channel)
+        FrameReady?.Invoke(frame);              // outside the lock
+    }
+
+    /// <summary>
+    /// Forgets the last frame id, so the next frame is accepted unconditionally.
+    /// </summary>
+    public void Reset()
+    {
+        lock (_lock)
         {
-            int len = samples.Length / 2;
-            var result = new short[len];
-
-            for (int i = 0; i < len; i++)
-                result[i] = (short)samples[i * 2 + channel];
-
-            return result;
+            _lastId = null;
         }
     }
 }

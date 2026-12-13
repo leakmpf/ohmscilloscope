@@ -1,12 +1,9 @@
-using ohmscilloscope.Helpers; // ReceivedFrame lives here
-
 namespace ohmscilloscope.Models;
 
 /// <summary>
-/// Raw measurement data received from the physical oscilloscope.
-/// Each channel holds an array of sampled voltage values.
-/// This model is read-only from the UI perspective � it is populated
-/// by the data source (WiFi, serial, demo generator).
+/// The samples currently shown on the display, one array per channel, in normalised
+/// ADC units (±1.0 = ±VRef). Filled by the ViewModel from each acquisition result;
+/// the drawable only reads it.
 /// </summary>
 public class ChannelData
 {
@@ -28,18 +25,5 @@ public class ChannelData
     {
         get => _samples[channel];
         set => _samples[channel] = value;
-    }
-
-    /// <summary>
-    /// Populates this model from a received frame.
-    /// Copies as many channels as both sides support.
-    /// </summary>
-    public void LoadFrom(ReceivedFrame frame)
-    {
-        RateHz = frame.Rate;
-
-        int count = Math.Min(frame.Samples.Length, ChannelCount);
-        for (int i = 0; i < count; i++)
-            _samples[i] = frame.Samples[i];
     }
 }

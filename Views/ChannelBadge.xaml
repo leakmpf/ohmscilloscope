@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:ohmscilloscope.ViewModels"
+             x:Class="ohmscilloscope.Views.ChannelBadge">
+
+    <!-- BindingContext is set to Channel in code-behind -->
+    <Border x:Name="Badge"
+            x:DataType="vm:ChannelViewModel"
+            StrokeThickness="2"
+            WidthRequest="40"
+            HeightRequest="40"
+            Padding="0">
+        <Border.BackgroundColor>
+            <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="bg">
+                <Binding Path="IsVisible"/>
+                <Binding Path="Index"/>
+            </MultiBinding>
+        </Border.BackgroundColor>
+        <Border.Stroke>
+            <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="border">
+                <Binding Path="IsVisible"/>
+                <Binding Path="Index"/>
+            </MultiBinding>
+        </Border.Stroke>
+        <Border.StrokeShape>
+            <RoundRectangle CornerRadius="8"/>
+        </Border.StrokeShape>
+        <Border.GestureRecognizers>
+            <TapGestureRecognizer x:Name="TapRecognizer"/>
+        </Border.GestureRecognizers>
+
+        <Label Text="{Binding DisplayNumber}"
+               FontSize="16"
+               FontAttributes="Bold"
+               HorizontalOptions="Center"
+               VerticalOptions="Center">
+            <Label.TextColor>
+                <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="text">
+                    <Binding Path="IsVisible"/>
+                    <Binding Path="Index"/>
+                </MultiBinding>
+            </Label.TextColor>
+        </Label>
+    </Border>
+
+</ContentView>

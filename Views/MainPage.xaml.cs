@@ -1,33 +1,39 @@
 using ohmscilloscope.Drawing;
-using ohmscilloscope.Helpers;
-using ohmscilloscope.Models;
 using ohmscilloscope.ViewModels;
 
 namespace ohmscilloscope.Views;
 
 /// <summary>
-/// Minimal code-behind: wires up the drawable and handles
-/// the few interactions that require direct view access.
+/// Minimal code-behind: wires up the drawable, which reads the ViewModel's display
+/// models, and redraws it when the ViewModel asks for it.
 /// </summary>
 public partial class MainPage : ContentPage
 {
-    private readonly OscilloscopeViewModel _vm;
+    private readonly OscilloscopeViewModel _viewModel;
 
-    public MainPage()
+    public MainPage(OscilloscopeViewModel viewModel)
     {
-        _vm = new OscilloscopeViewModel();
-        BindingContext = _vm;
+        _viewModel = viewModel;
+        BindingContext = _viewModel;
 
         InitializeComponent();
 
-        var drawable = new OscilloscopeDrawable(
-            _vm.Data, _vm.Device, _vm.Display, _vm.GetChannelColorKeys());
-
-        OscilloscopeDisplay.Drawable = drawable;
-
-        _vm.DisplayInvalidated += () =>
-            MainThread.BeginInvokeOnMainThread(() => OscilloscopeDisplay.Invalidate());
+        OscilloscopeDisplay.Drawable = new OscilloscopeDrawable(_viewModel.Data, _viewModel.Display);
     }
 
-    // Interaction logic moved to the ViewModel (commands & bindable properties).
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        _viewModel.DisplayInvalidated += OnDisplayInvalidated;
+        OscilloscopeDisplay.Invalidate();   // catch up on changes made while the page was hidden
+    }
+
+    protected override void OnDisappearing()
+    {
+        _viewModel.DisplayInvalidated -= OnDisplayInvalidated;
+        base.OnDisappearing();
+    }
+
+    // DisplayInvalidated is raised on the main thread.
+    private void OnDisplayInvalidated() => OscilloscopeDisplay.Invalidate();
 }

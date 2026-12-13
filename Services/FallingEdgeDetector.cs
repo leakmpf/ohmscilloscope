@@ -7,26 +7,16 @@ namespace ohmscilloscope.Services;
 public class FallingEdgeDetector : ITriggerDetector
 {
     /// <summary>
-    /// Finds a falling edge where signal transitions from ≥ triggerLevel to < triggerLevel.
+    /// Finds the first transition from &gt;= triggerLevel to &lt; triggerLevel.
     /// </summary>
-    public int FindEdge(float[] currentSamples, float[] previousSamples, float triggerLevel)
+    public int FindEdge(ReadOnlySpan<float> samples, float previous, float triggerLevel)
     {
-        if (currentSamples.Length == 0)
-            return -1;
-
-        // Check within current frame
-        for (int i = 1; i < currentSamples.Length; i++)
+        for (int i = 0; i < samples.Length; i++)
         {
-            if (currentSamples[i - 1] >= triggerLevel && currentSamples[i] < triggerLevel)
+            float current = samples[i];
+            if (previous >= triggerLevel && current < triggerLevel)
                 return i;
-        }
-
-        // Check boundary with previous frame
-        if (previousSamples.Length > 0)
-        {
-            float lastPrevious = previousSamples[previousSamples.Length - 1];
-            if (lastPrevious >= triggerLevel && currentSamples[0] < triggerLevel)
-                return 0; // Falling edge at the start of current frame
+            previous = current;
         }
 
         return -1;

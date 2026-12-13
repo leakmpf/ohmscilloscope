@@ -1,20 +1,36 @@
-using ohmscilloscope.Helpers;
 using ohmscilloscope.Models;
 
 namespace ohmscilloscope.Services;
 
+/// <summary>Immutable snapshot of the settings one acquisition cycle runs with.</summary>
+/// <param name="HoldoffSeconds">Minimum time between two trigger events; 0 = off.</param>
+public sealed record AcquisitionSettings(
+    float TimeDivSeconds,
+    int TriggerChannelIndex,
+    float TriggerLevel,
+    ITriggerDetector Detector,
+    float HoldoffSeconds = 0f);
+
 /// <summary>
 /// Three-phase acquisition state machine that mimics a digital oscilloscope's deep-memory buffer.
 ///
-/// Phase 1 – PreFilling : fills the pre-trigger ring buffer (100 divs, max 5 s).
+/// Phase 1 – PreFilling : fills the pre-trigger buffer (100 divs, max 5 s).
 /// Phase 2 – Searching  : scans incoming samples for a trigger edge while collecting them
 ///                        into a search buffer (same size). If the search buffer fills up
 ///                        without a trigger → emits NoTriggerFound and rolls into next cycle.
 /// Phase 3 – PostCapture: collects post-trigger samples (same buffer size); then emits
 ///                        TriggerFound and restarts.
 ///
-/// FeedSamples() is always called on the main thread (via BeginInvokeOnMainThread in the
-/// ViewModel), so no locking is needed.
+/// Holdoff: after a trigger event, every edge within the holdoff time is ignored. Like the
+/// trigger unit of a real oscilloscope, this runs on the whole stream, also while a capture
+/// is filling its buffers: each edge after the holdoff is a trigger event and starts the next
+/// holdoff, and a capture uses the first event once its pre-buffer is full. With a holdoff of
+/// one repeat length of the signal, every capture starts at the same point of the signal,
+/// although a capture takes much longer than the holdoff.
+///
+/// Threading: FeedSamples() runs on the UDP process task (one thread at a time) and raises
+/// ResultReady there. Configure() and RequestReset() may be called from any thread; they only
+/// leave a request that the feeding thread picks up.
 /// </summary>
 public class AcquisitionEngine
 {
@@ -24,49 +40,65 @@ public class AcquisitionEngine
     private int _triggerChannelIndex;
     private float _triggerLevel;
     private ITriggerDetector _detector;
+    private float _holdoffSeconds;
 
-    // --- Computed buffer dimensions (recalculated on Reconfigure) ---
+    // --- Holdoff, in absolute sample positions of the received stream ---
+    private long _holdoffSamples;
+    private long _streamPos;                     // position of sample 0 of the current frame
+    private long _lastTriggerEventPos = -1;      // -1 = no trigger event since the last gap
+
+    // Last sample of each channel from the previous frame, for edges across frame boundaries.
+    private readonly float[] _lastSamples;
+    private bool _hasLastSamples;
+
+    // Position of search buffer index 0, to tell whether the trigger was armed for all of it.
+    private long _searchStartPos;
+
+    // --- Requests from other threads ---
+    private AcquisitionSettings? _pendingSettings;
+    private int _resetRequested;
+
+    // --- Computed buffer dimensions ---
     private int _bufSize;             // pre / search / post buffer length (100 divs, capped at 5 s)
 
-    // --- Buffers ---
-    private float[][] _preBuffer   = [];  // circular ring buffer [ch][sample]
-    private float[][] _searchBuffer = []; // linear fill [ch][sample]
-    private float[][] _postBuffer  = [];  // linear fill [ch][sample]
+    // --- Buffers, all filled linearly [ch][sample] ---
+    private float[][] _preBuffer    = [];
+    private float[][] _searchBuffer = [];
+    private float[][] _postBuffer   = [];
 
-    private int _preWritePos;   // next write index in ring (wraps at _bufSize)
-    private int _preFillCount;  // samples written so far, capped at _bufSize
+    private int _preFillCount;
     private int _searchFillCount;
     private int _postFillCount;
-
-    // Holds the last sample from each channel after each searching step
-    // for cross-frame edge detection.
-    private float[] _lastSearchSample = [];
 
     private AcquisitionPhase _phase;
 
     // Fractional sample offset computed at trigger time (see AcquisitionResult.TriggerSubSampleOffset).
     private float _triggerSubSampleOffset;
 
+    /// <summary>Raised on the feeding thread. The result owns its arrays.</summary>
     public event Action<AcquisitionResult>? ResultReady;
+
+    /// <summary>
+    /// Asked before a result is built. Returning false skips the copy for this cycle,
+    /// e.g. while the UI has not shown the previous result yet.
+    /// </summary>
+    public Func<bool>? ShouldBuildResult { get; set; }
 
     private enum AcquisitionPhase { PreFilling, Searching, PostCapture }
 
-    public AcquisitionEngine(
-        int channelCount,
-        int sampleRateHz,
-        float timeDivSeconds,
-        int triggerChannelIndex,
-        float triggerLevel,
-        ITriggerDetector detector)
+    public AcquisitionEngine(int channelCount, int sampleRateHz, AcquisitionSettings settings)
     {
         _channelCount        = channelCount;
         _sampleRateHz        = sampleRateHz;
-        _timeDivSeconds      = timeDivSeconds;
-        _triggerChannelIndex = triggerChannelIndex;
-        _triggerLevel        = triggerLevel;
-        _detector            = detector;
+        _timeDivSeconds      = settings.TimeDivSeconds;
+        _triggerChannelIndex = Math.Clamp(settings.TriggerChannelIndex, 0, channelCount - 1);
+        _triggerLevel        = settings.TriggerLevel;
+        _detector            = settings.Detector;
+        _holdoffSeconds      = Math.Max(0f, settings.HoldoffSeconds);
+        _lastSamples         = new float[channelCount];
 
-        ComputeBufferSizes();
+        _holdoffSamples = ComputeHoldoffSamples();
+        _bufSize = ComputeBufferSize();
         AllocateBuffers();
     }
 
@@ -74,71 +106,54 @@ public class AcquisitionEngine
     // Public API
     // -------------------------------------------------------------------------
 
-    /// <summary>
-    /// Applies new settings and resets the state machine.
-    /// Called by the ViewModel at the START of a new acquisition cycle (after ResultReady fires).
-    /// </summary>
-    public void Reconfigure(
-        float timeDivSeconds,
-        int triggerChannelIndex,
-        float triggerLevel,
-        ITriggerDetector detector)
-    {
-        _timeDivSeconds      = timeDivSeconds;
-        _triggerChannelIndex = triggerChannelIndex;
-        _triggerLevel        = triggerLevel;
-        _detector            = detector;
+    /// <summary>Hands over new settings; they apply at the start of the next cycle.</summary>
+    public void Configure(AcquisitionSettings settings) =>
+        Interlocked.Exchange(ref _pendingSettings, settings);
 
-        ComputeBufferSizes();
-        AllocateBuffers();
-        ResetCounters();
-    }
+    /// <summary>Discards the running capture before the next samples are processed.</summary>
+    public void RequestReset() => Interlocked.Exchange(ref _resetRequested, 1);
 
-    /// <summary>Clears all buffers and returns to PreFilling phase.</summary>
-    public void Reset()
-    {
-        ResetCounters();
-        ClearBuffers();
-    }
-
-    /// <summary>
-    /// Process the samples in one received frame.
-    /// Must be called on the main thread.
-    /// </summary>
+    /// <summary>Processes the samples of one received frame.</summary>
     public void FeedSamples(ReceivedFrame frame)
     {
-        if (frame.Samples.Length == 0)
-            return;
+        // A capture must never span a gap in the sample stream.
+        bool resetRequested = Interlocked.Exchange(ref _resetRequested, 0) != 0;
+        if (resetRequested || frame.Discontinuity)
+        {
+            StartNewCycle();
+            // Positions before the gap no longer line up with the signal: lock on again.
+            _lastTriggerEventPos = -1;
+            _hasLastSamples      = false;
+        }
 
-        int sampleCount = frame.Samples[0].Length;
-        if (sampleCount == 0)
+        int sampleCount = frame.Count;
+        if (sampleCount == 0 || frame.Samples.Length < _channelCount)
             return;
 
         // Update sample rate if the frame reports a different value.
         if (frame.Rate > 0 && frame.Rate != _sampleRateHz)
         {
-            _sampleRateHz = frame.Rate;
-            ComputeBufferSizes();
-            AllocateBuffers();
-            ResetCounters();
+            _sampleRateHz   = frame.Rate;
+            _holdoffSamples = ComputeHoldoffSamples();
+            ResizeBuffersIfNeeded();
+            StartNewCycle();
         }
 
         int i = 0;
         while (i < sampleCount)
         {
-            switch (_phase)
+            i = _phase switch
             {
-                case AcquisitionPhase.PreFilling:
-                    i = FeedPreFilling(frame, i, sampleCount);
-                    break;
-                case AcquisitionPhase.Searching:
-                    i = FeedSearching(frame, i, sampleCount);
-                    break;
-                case AcquisitionPhase.PostCapture:
-                    i = FeedPostCapture(frame, i, sampleCount);
-                    break;
-            }
+                AcquisitionPhase.PreFilling => FeedPreFilling(frame, i, sampleCount),
+                AcquisitionPhase.Searching  => FeedSearching(frame, i, sampleCount),
+                _                           => FeedPostCapture(frame, i, sampleCount),
+            };
         }
+
+        for (int ch = 0; ch < _channelCount; ch++)
+            _lastSamples[ch] = frame.Samples[ch][sampleCount - 1];
+        _hasLastSamples = true;
+        _streamPos += sampleCount;
     }
 
     // -------------------------------------------------------------------------
@@ -147,119 +162,159 @@ public class AcquisitionEngine
 
     private int FeedPreFilling(ReceivedFrame frame, int startIdx, int sampleCount)
     {
-        for (int i = startIdx; i < sampleCount; i++)
-        {
-            for (int ch = 0; ch < _channelCount && ch < frame.Samples.Length; ch++)
-                _preBuffer[ch][_preWritePos] = frame.Samples[ch][i];
+        int n = Math.Min(sampleCount - startIdx, _bufSize - _preFillCount);
+        CopyBlock(frame, startIdx, _preBuffer, _preFillCount, n);
+        TrackTriggerEvents(frame, startIdx, n);
+        _preFillCount += n;
 
-            _preWritePos = (_preWritePos + 1) % _bufSize;
-            if (_preFillCount < _bufSize)
-                _preFillCount++;
-
-            if (_preFillCount >= _bufSize)
-            {
-                // Pre-buffer is full → start searching
-                _searchFillCount = 0;
-                _lastSearchSample = new float[_channelCount];
-                for (int ch = 0; ch < _channelCount && ch < frame.Samples.Length; ch++)
-                    _lastSearchSample[ch] = frame.Samples[ch][i];
-
-                _phase = AcquisitionPhase.Searching;
-                return i + 1;
-            }
-        }
-        return sampleCount;
+        if (_preFillCount >= _bufSize)
+            StartSearching(_streamPos + startIdx + n);
+        return startIdx + n;
     }
 
     private int FeedSearching(ReceivedFrame frame, int startIdx, int sampleCount)
     {
-        int trigCh = Math.Clamp(_triggerChannelIndex, 0, _channelCount - 1);
+        int trigCh = _triggerChannelIndex;
+        int n      = Math.Min(sampleCount - startIdx, _bufSize - _searchFillCount);
 
-        for (int i = startIdx; i < sampleCount; i++)
+        ReadOnlySpan<float> block = frame.Samples[trigCh].AsSpan(startIdx, n);
+
+        // The sample directly before this block, for edges across block boundaries.
+        float previous = _searchFillCount > 0
+            ? _searchBuffer[trigCh][_searchFillCount - 1]
+            : _preBuffer[trigCh][_preFillCount - 1];
+
+        // Edges inside the holdoff do not count.
+        int armedFrom = ArmedIndex(startIdx, startIdx + n) - startIdx;
+        int edgeIdx   = -1;
+        if (armedFrom < n)
         {
-            if (_searchFillCount >= _bufSize)
-            {
-                // Search buffer full — no trigger found this cycle.
-                EmitNoTriggerResult();
-                // Roll search buffer into pre-buffer and stay in Searching phase.
-                RollSearchIntoPreBuffer();
-                _searchFillCount = 0;
-                // Continue processing remaining samples in Searching phase.
-                continue;
-            }
-
-            float currentSample = frame.Samples.Length > trigCh ? frame.Samples[trigCh][i] : 0f;
-
-            // Check for trigger edge: one-sample "previous" from _lastSearchSample.
-            float prev = _lastSearchSample.Length > trigCh ? _lastSearchSample[trigCh] : currentSample;
-            float[] prevArr     = [prev];
-            float[] currentArr  = [currentSample];
-            int edgeIdx = _detector.FindEdge(currentArr, prevArr, _triggerLevel);
-
-            // Write current sample into search buffer for all channels.
-            for (int ch = 0; ch < _channelCount && ch < frame.Samples.Length; ch++)
-                _searchBuffer[ch][_searchFillCount] = frame.Samples[ch][i];
-
-            // Update last-sample for next iteration's edge detection.
-            for (int ch = 0; ch < _channelCount && ch < frame.Samples.Length; ch++)
-                _lastSearchSample[ch] = frame.Samples[ch][i];
-
-            _searchFillCount++;
-
-            if (edgeIdx >= 0)
-            {
-                // Sub-sample interpolation: find the fractional position of the exact
-                // threshold crossing within the (prev → currentSample) step.
-                //   crossingFraction = |currentSample − level| / |currentSample − prev|
-                // That fraction tells us how far (in samples) before TriggerPointIndex the
-                // crossing actually occurred, so the renderer can shift the waveform right
-                // by exactly that amount to place the crossing on the H-Pos line.
-                float stepSize = MathF.Abs(currentSample - prev);
-                _triggerSubSampleOffset = stepSize > 1e-9f
-                    ? Math.Clamp(MathF.Abs(currentSample - _triggerLevel) / stepSize, 0f, 1f)
-                    : 0f;
-
-                // Trigger found. Transition to PostCapture.
-                _postFillCount = 0;
-                _phase = AcquisitionPhase.PostCapture;
-                return i + 1;
-            }
+            float before = armedFrom > 0 ? block[armedFrom - 1] : previous;
+            int   found  = _detector.FindEdge(block[armedFrom..], before, _triggerLevel);
+            if (found >= 0)
+                edgeIdx = armedFrom + found;
         }
-        return sampleCount;
+        int taken = edgeIdx >= 0 ? edgeIdx + 1 : n;   // up to & including the trigger sample
+
+        CopyBlock(frame, startIdx, _searchBuffer, _searchFillCount, taken);
+        _searchFillCount += taken;
+
+        if (edgeIdx >= 0)
+        {
+            _lastTriggerEventPos = _streamPos + startIdx + edgeIdx;
+
+            // Sub-sample interpolation: find the fractional position of the exact
+            // threshold crossing within the (before → current) step.
+            //   crossingFraction = |current − level| / |current − before|
+            // That fraction tells us how far (in samples) before TriggerPointIndex the
+            // crossing actually occurred, so the renderer can shift the waveform right
+            // by exactly that amount to place the crossing on the H-Pos line.
+            float current  = block[edgeIdx];
+            float before   = edgeIdx > 0 ? block[edgeIdx - 1] : previous;
+            float stepSize = MathF.Abs(current - before);
+            _triggerSubSampleOffset = stepSize > 1e-9f
+                ? Math.Clamp(MathF.Abs(current - _triggerLevel) / stepSize, 0f, 1f)
+                : 0f;
+
+            _postFillCount = 0;
+            _phase = AcquisitionPhase.PostCapture;
+        }
+        else if (_searchFillCount >= _bufSize)
+        {
+            // Search buffer full — no trigger found this cycle. Only reported when the
+            // trigger was armed for the whole buffer: an edge that is ignored because of the
+            // holdoff is no reason to show an untriggered picture.
+            if (_searchStartPos >= ArmedPosition())
+                EmitNoTriggerResult();
+
+            // The search buffer becomes the next pre-buffer, so searching continues
+            // without re-collecting 100 divs from scratch.
+            (_preBuffer, _searchBuffer) = (_searchBuffer, _preBuffer);
+            _preFillCount = _bufSize;
+            StartSearching(_streamPos + startIdx + taken);
+
+            if (ApplyPendingSettings())
+                ResetCounters();   // new buffer size: pre-fill again
+        }
+
+        return startIdx + taken;
     }
 
     private int FeedPostCapture(ReceivedFrame frame, int startIdx, int sampleCount)
     {
-        for (int i = startIdx; i < sampleCount; i++)
-        {
-            if (_postFillCount >= _bufSize)
-            {
-                // Post buffer is full — emit triggered result.
-                EmitTriggeredResult();
-                // Reset all buffers and restart from PreFilling.
-                ResetCounters();
-                ClearBuffers();
-                _phase = AcquisitionPhase.PreFilling;
-                return i; // Re-process this sample in PreFilling.
-            }
+        int n = Math.Min(sampleCount - startIdx, _bufSize - _postFillCount);
+        CopyBlock(frame, startIdx, _postBuffer, _postFillCount, n);
+        TrackTriggerEvents(frame, startIdx, n);
+        _postFillCount += n;
 
-            for (int ch = 0; ch < _channelCount && ch < frame.Samples.Length; ch++)
-                _postBuffer[ch][_postFillCount] = frame.Samples[ch][i];
-
-            _postFillCount++;
-        }
-
-        // Check if post buffer completed at the exact end of the frame.
         if (_postFillCount >= _bufSize)
         {
             EmitTriggeredResult();
-            ResetCounters();
-            ClearBuffers();
-            _phase = AcquisitionPhase.PreFilling;
+            StartNewCycle();
         }
-
-        return sampleCount;
+        return startIdx + n;
     }
+
+    private void CopyBlock(ReceivedFrame frame, int sourceIdx, float[][] target, int targetIdx, int count)
+    {
+        for (int ch = 0; ch < _channelCount; ch++)
+            Array.Copy(frame.Samples[ch], sourceIdx, target[ch], targetIdx, count);
+    }
+
+    private void StartSearching(long nextSamplePos)
+    {
+        _searchFillCount = 0;
+        _searchStartPos  = nextSamplePos;
+        _phase           = AcquisitionPhase.Searching;
+    }
+
+    // -------------------------------------------------------------------------
+    // Holdoff
+    // -------------------------------------------------------------------------
+
+    /// <summary>First stream position at which an edge is a trigger event again.</summary>
+    private long ArmedPosition() =>
+        _lastTriggerEventPos < 0 ? long.MinValue : _lastTriggerEventPos + _holdoffSamples;
+
+    /// <summary>First frame index in [from, to) at which the trigger is armed; to if none.</summary>
+    private int ArmedIndex(int from, int to)
+    {
+        if (_lastTriggerEventPos < 0)
+            return from;   // no event yet: armed everywhere
+
+        long armed = _lastTriggerEventPos + _holdoffSamples - _streamPos;
+        return (int)Math.Clamp(armed, from, to);
+    }
+
+    /// <summary>
+    /// Outside the search phase: lets the holdoff run on, so trigger events keep the same
+    /// distance as on the signal while a capture fills its buffers.
+    /// </summary>
+    private void TrackTriggerEvents(ReceivedFrame frame, int startIdx, int count)
+    {
+        if (_holdoffSamples <= 0)
+            return;   // no holdoff: any edge triggers, no need to track events
+
+        float[] samples = frame.Samples[_triggerChannelIndex];
+        int end = startIdx + count;
+        int k   = ArmedIndex(startIdx, end);
+        while (k < end)
+        {
+            // No previous sample after a gap: an edge at index 0 cannot be told apart.
+            float before = k > 0 ? samples[k - 1]
+                         : _hasLastSamples ? _lastSamples[_triggerChannelIndex] : samples[0];
+
+            int found = _detector.FindEdge(samples.AsSpan(k, end - k), before, _triggerLevel);
+            if (found < 0)
+                break;
+
+            _lastTriggerEventPos = _streamPos + k + found;
+            k = ArmedIndex(k + found + 1, end);
+        }
+    }
+
+    private long ComputeHoldoffSamples() =>
+        (long)Math.Round((double)_holdoffSeconds * _sampleRateHz);
 
     // -------------------------------------------------------------------------
     // Result builders
@@ -267,149 +322,123 @@ public class AcquisitionEngine
 
     private void EmitNoTriggerResult()
     {
-        // Concatenate: full pre-buffer (chronological) + full search buffer = ~200 divs.
-        var samples = new float[_channelCount][];
-        for (int ch = 0; ch < _channelCount; ch++)
-        {
-            float[] pre    = ReadPreBufferChannel(ch, _bufSize);
-            float[] search = new float[_searchFillCount];
-            Array.Copy(_searchBuffer[ch], search, _searchFillCount);
+        if (ShouldBuildResult?.Invoke() == false)
+            return;
 
-            samples[ch] = new float[pre.Length + search.Length];
-            Array.Copy(pre,    0, samples[ch], 0,           pre.Length);
-            Array.Copy(search, 0, samples[ch], pre.Length,  search.Length);
-        }
-
+        // Concatenate: full pre-buffer + full search buffer = ~200 divs.
         ResultReady?.Invoke(new AcquisitionResult
         {
             State          = AcquisitionDisplayState.NoTriggerFound,
-            DisplaySamples = samples,
+            DisplaySamples = BuildSamples(postCount: 0),
             DisplayFromEnd = true
         });
     }
 
     private void EmitTriggeredResult()
     {
+        if (ShouldBuildResult?.Invoke() == false)
+            return;
+
         // Layout: [pre-buffer (100 divs)] [search-buffer up to & including trigger] [post-buffer]
         //
         // The search-buffer samples were collected between the end of the pre-fill and the
         // trigger event. Omitting them would create a discontinuity at the trigger junction.
         //
-        // _searchFillCount includes the trigger sample itself (written before transitioning).
-        // Therefore the trigger sample sits at index (preCount + searchCount - 1).
-
-        int preCount    = _preFillCount;    // = _bufSize (ring is always full when we reach here)
-        int searchCount = _searchFillCount; // >= 1 (at least the trigger sample was written)
-
-        var samples = new float[_channelCount][];
-        for (int ch = 0; ch < _channelCount; ch++)
-        {
-            float[] pre    = ReadPreBufferChannel(ch, preCount);
-            float[] search = new float[searchCount];
-            Array.Copy(_searchBuffer[ch], 0, search, 0, searchCount);
-            float[] post   = new float[_postFillCount];
-            Array.Copy(_postBuffer[ch],   0, post,   0, _postFillCount);
-
-            samples[ch] = new float[pre.Length + search.Length + post.Length];
-            Array.Copy(pre,    0, samples[ch], 0,                          pre.Length);
-            Array.Copy(search, 0, samples[ch], pre.Length,                 search.Length);
-            Array.Copy(post,   0, samples[ch], pre.Length + search.Length, post.Length);
-        }
-
+        // _searchFillCount includes the trigger sample itself, so the trigger sample
+        // sits at index (preCount + searchCount - 1).
         ResultReady?.Invoke(new AcquisitionResult
         {
             State                   = AcquisitionDisplayState.TriggerFound,
-            DisplaySamples          = samples,
+            DisplaySamples          = BuildSamples(_postFillCount),
             DisplayFromEnd          = false,
-            TriggerPointIndex       = preCount + searchCount - 1,  // exact trigger sample index
+            TriggerPointIndex       = _preFillCount + _searchFillCount - 1,
             TriggerSubSampleOffset  = _triggerSubSampleOffset
         });
     }
 
-    // -------------------------------------------------------------------------
-    // Ring buffer helpers
-    // -------------------------------------------------------------------------
-
-    /// <summary>
-    /// Reads the last <paramref name="count"/> samples from the pre-buffer ring
-    /// in chronological (oldest → newest) order.
-    /// </summary>
-    private float[] ReadPreBufferChannel(int channelIdx, int count)
+    private float[][] BuildSamples(int postCount)
     {
-        count = Math.Min(count, _preFillCount);
-        var result = new float[count];
-        if (count == 0)
-            return result;
-
-        // _preWritePos points to the NEXT write slot (= oldest slot when full).
-        int start = (_preWritePos - count + _bufSize) % _bufSize;
-        for (int i = 0; i < count; i++)
-            result[i] = _preBuffer[channelIdx][(start + i) % _bufSize];
-
-        return result;
-    }
-
-    /// <summary>
-    /// Copies the search buffer into the pre-buffer so the next search phase
-    /// has a filled pre-buffer without re-collecting 100 divs from scratch.
-    /// </summary>
-    private void RollSearchIntoPreBuffer()
-    {
-        int count = Math.Min(_searchFillCount, _bufSize);
+        var samples = new float[_channelCount][];
         for (int ch = 0; ch < _channelCount; ch++)
         {
-            for (int i = 0; i < count; i++)
-                _preBuffer[ch][i] = _searchBuffer[ch][i];
+            var target = GC.AllocateUninitializedArray<float>(_preFillCount + _searchFillCount + postCount);
+            Array.Copy(_preBuffer[ch],    0, target, 0,                                _preFillCount);
+            Array.Copy(_searchBuffer[ch], 0, target, _preFillCount,                    _searchFillCount);
+            Array.Copy(_postBuffer[ch],   0, target, _preFillCount + _searchFillCount, postCount);
+            samples[ch] = target;
         }
-        _preWritePos  = count % _bufSize;
-        _preFillCount = count;
+        return samples;
     }
 
     // -------------------------------------------------------------------------
-    // Allocation / sizing helpers
+    // Cycle / sizing helpers
     // -------------------------------------------------------------------------
 
-    private void ComputeBufferSizes()
+    private void StartNewCycle()
+    {
+        ApplyPendingSettings();
+        ResetCounters();
+    }
+
+    /// <summary>Applies waiting settings. Returns true when the buffers were reallocated.</summary>
+    private bool ApplyPendingSettings()
+    {
+        var settings = Interlocked.Exchange(ref _pendingSettings, null);
+        if (settings == null)
+            return false;
+
+        _timeDivSeconds      = settings.TimeDivSeconds;
+        _triggerChannelIndex = Math.Clamp(settings.TriggerChannelIndex, 0, _channelCount - 1);
+        _triggerLevel        = settings.TriggerLevel;
+        _detector            = settings.Detector;
+        _holdoffSeconds      = Math.Max(0f, settings.HoldoffSeconds);
+        _holdoffSamples      = ComputeHoldoffSamples();   // also shortens a running holdoff
+
+        return ResizeBuffersIfNeeded();
+    }
+
+    private bool ResizeBuffersIfNeeded()
+    {
+        int bufSize = ComputeBufferSize();
+        if (bufSize == _bufSize)
+            return false;
+
+        _bufSize = bufSize;
+        AllocateBuffers();
+        return true;
+    }
+
+    private int ComputeBufferSize()
     {
         int candidate  = (int)(100.0 * _timeDivSeconds * _sampleRateHz);
-        int maxAllowed = 5 * (_sampleRateHz > 0 ? _sampleRateHz : 4096);
+        int maxAllowed = 5 * _sampleRateHz;
 
-        _bufSize = Math.Max(128, Math.Min(candidate, maxAllowed));
+        return Math.Max(128, Math.Min(candidate, maxAllowed));
     }
 
     private void AllocateBuffers()
     {
-        _preBuffer    = new float[_channelCount][];
-        _searchBuffer = new float[_channelCount][];
-        _postBuffer   = new float[_channelCount][];
+        // Drop the old buffers first, so old and new never have to be in memory together.
+        _preBuffer = _searchBuffer = _postBuffer = [];
 
+        _preBuffer    = NewBuffer();
+        _searchBuffer = NewBuffer();
+        _postBuffer   = NewBuffer();
+    }
+
+    private float[][] NewBuffer()
+    {
+        var buffer = new float[_channelCount][];
         for (int ch = 0; ch < _channelCount; ch++)
-        {
-            _preBuffer[ch]    = new float[_bufSize];
-            _searchBuffer[ch] = new float[_bufSize];
-            _postBuffer[ch]   = new float[_bufSize];
-        }
-
-        _lastSearchSample = new float[_channelCount];
+            buffer[ch] = new float[_bufSize];
+        return buffer;
     }
 
     private void ResetCounters()
     {
-        _preWritePos     = 0;
         _preFillCount    = 0;
         _searchFillCount = 0;
         _postFillCount   = 0;
         _phase           = AcquisitionPhase.PreFilling;
-        _lastSearchSample = new float[_channelCount];
-    }
-
-    private void ClearBuffers()
-    {
-        for (int ch = 0; ch < _channelCount; ch++)
-        {
-            Array.Clear(_preBuffer[ch]);
-            Array.Clear(_searchBuffer[ch]);
-            Array.Clear(_postBuffer[ch]);
-        }
     }
 }

@@ -1,28 +1,65 @@
 using ohmscilloscope.Helpers;
 using ohmscilloscope.Models;
-using ohmscilloscope.ViewModels;
 
 namespace ohmscilloscope.Drawing;
 
 /// <summary>
 /// Renders the oscilloscope display.
-/// Reads all state from the supplied models — owns no state itself.
+/// Reads all state from the supplied models — owns no state itself (only a scratch buffer).
+/// Colors are resolved once at construction to avoid per-frame dictionary lookups.
 /// </summary>
-public class OscilloscopeDrawable(
-    ChannelData data,
-    DeviceSettings device,
-    DisplaySettings display,
-    string[] channelColorKeys) : IDrawable
+public class OscilloscopeDrawable : IDrawable
 {
     /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±VRef.</summary>
     private const float VRef = 2.5f;
 
+    private readonly ChannelData     _data;
+    private readonly DisplaySettings _display;
+
+    // Colors resolved once at construction.
+    private readonly Color   _bgColor;
+    private readonly Color   _gridLineColor;
+    private readonly Color   _gridCenterColor;
+    private readonly Color   _xyGridDotColor;
+    private readonly Color   _xyGridCenterColor;
+    private readonly Color   _xyTraceColor;
+    private readonly Color   _triggerColor;
+    private readonly Color[] _channelColors;
+
+    /// <summary>Upper limit for the XY trace; the path gets too slow to draw beyond this.</summary>
+    private const int MaxXYPoints = 8000;
+
+    /// <summary>Grid divisions across the display, in both directions.</summary>
+    private const int GridDivisions = 10;
+
+    // Triangle markers (trigger position, zero lines): half the base width and the length.
+    private const float MarkerHalfWidth = 6f;
+    private const float MarkerLength    = 9f;
+
+    // Scratch buffer for the decimated trace, reused between frames.
+    private int[] _selectedIndices = [];
+
+    public OscilloscopeDrawable(ChannelData data, DisplaySettings display)
+    {
+        _data    = data;
+        _display = display;
+
+        _bgColor           = AppRes.Color("OscDisplayBg");
+        _gridLineColor     = AppRes.Color("OscGridLine");
+        _gridCenterColor   = AppRes.Color("OscGridCenter");
+        _xyGridDotColor    = AppRes.Color("OscXYGridDot");
+        _xyGridCenterColor = AppRes.Color("OscXYGridCenter");
+        _xyTraceColor      = AppRes.Color("OscXYTrace");
+        _triggerColor      = AppRes.Color("OscTrigger");
+        _channelColors     = Enumerable.Range(0, data.ChannelCount).Select(AppRes.ChannelColor).ToArray();
+    }
+
     public void Draw(ICanvas canvas, RectF dirtyRect)
     {
-        canvas.FillColor = AppRes.Color("OscDisplayBg");
+        canvas.FillColor = _bgColor;
         canvas.FillRectangle(dirtyRect);
 
-        if (display.Mode == DisplayMode.XY)
+        if (_display.Mode == DisplayMode.XY)
         {
             DrawXYGrid(canvas, dirtyRect);
             DrawXYTrace(canvas, dirtyRect);
@@ -33,31 +70,33 @@ public class OscilloscopeDrawable(
         DrawTriggerLine(canvas, dirtyRect);
         DrawTriggerPositionMarker(canvas, dirtyRect);
 
-        for (int i = 0; i < data.ChannelCount; i++)
+        for (int i = 0; i < _data.ChannelCount; i++)
         {
-            if (display.ChannelVisible[i] && data[i].Length > 0)
-                DrawChannel(canvas, dirtyRect, data[i], AppRes.Color(channelColorKeys[i]), i);
+            if (_display.ChannelVisible[i] && _data[i].Length > 0)
+                DrawChannel(canvas, dirtyRect, _data[i], _channelColors[i], i);
         }
+
+        DrawZeroMarkers(canvas, dirtyRect);
     }
 
     private void DrawGrid(ICanvas canvas, RectF rect)
     {
-        canvas.StrokeColor = AppRes.Color("OscGridLine");
+        canvas.StrokeColor = _gridLineColor;
         canvas.StrokeSize = 1;
 
-        for (int i = 0; i <= 10; i++)
+        for (int i = 0; i <= GridDivisions; i++)
         {
-            float x = rect.Left + (rect.Width / 10) * i;
+            float x = rect.Left + (rect.Width / GridDivisions) * i;
             canvas.DrawLine(x, rect.Top, x, rect.Bottom);
         }
 
-        for (int i = 0; i <= 10; i++)
+        for (int i = 0; i <= GridDivisions; i++)
         {
-            float y = rect.Top + (rect.Height / 10) * i;
+            float y = rect.Top + (rect.Height / GridDivisions) * i;
             canvas.DrawLine(rect.Left, y, rect.Right, y);
         }
 
-        canvas.StrokeColor = AppRes.Color("OscGridCenter");
+        canvas.StrokeColor = _gridCenterColor;
         canvas.StrokeSize = 2;
         float centerY = rect.Top + rect.Height / 2;
         float centerX = rect.Left + rect.Width / 2;
@@ -71,19 +110,19 @@ public class OscilloscopeDrawable(
     /// </summary>
     private void DrawXYGrid(ICanvas canvas, RectF rect)
     {
-        canvas.FillColor = AppRes.Color("OscXYGridDot");
+        canvas.FillColor = _xyGridDotColor;
         const float dotRadius = 1.2f;
-        for (int col = 0; col <= 10; col++)
+        for (int col = 0; col <= GridDivisions; col++)
         {
-            float x = rect.Left + (rect.Width / 10) * col;
-            for (int row = 0; row <= 10; row++)
+            float x = rect.Left + (rect.Width / GridDivisions) * col;
+            for (int row = 0; row <= GridDivisions; row++)
             {
-                float y = rect.Top + (rect.Height / 10) * row;
+                float y = rect.Top + (rect.Height / GridDivisions) * row;
                 canvas.FillCircle(x, y, dotRadius);
             }
         }
 
-        canvas.StrokeColor = AppRes.Color("OscXYGridCenter");
+        canvas.StrokeColor = _xyGridCenterColor;
         canvas.StrokeSize = 2;
         float centerY = rect.Top + rect.Height / 2;
         float centerX = rect.Left + rect.Width / 2;
@@ -91,7 +130,7 @@ public class OscilloscopeDrawable(
         canvas.DrawLine(centerX, rect.Top, centerX, rect.Bottom);
 
         // Axis labels (mirrors the "T" trigger label style).
-        canvas.FontColor = AppRes.Color("OscXYGridCenter");
+        canvas.FontColor = _xyGridCenterColor;
         canvas.FontSize = 10;
         canvas.DrawString("X", rect.Right - 15, centerY + 12, 14, 14,
             HorizontalAlignment.Center, VerticalAlignment.Center);
@@ -105,11 +144,11 @@ public class OscilloscopeDrawable(
     /// </summary>
     private void DrawXYTrace(ICanvas canvas, RectF rect)
     {
-        int xCh = Math.Clamp(display.XChannel, 0, data.ChannelCount - 1);
-        int yCh = Math.Clamp(display.YChannel, 0, data.ChannelCount - 1);
+        int xCh = Math.Clamp(_display.XChannel, 0, _data.ChannelCount - 1);
+        int yCh = Math.Clamp(_display.YChannel, 0, _data.ChannelCount - 1);
 
-        float[] xs = data[xCh];
-        float[] ys = data[yCh];
+        float[] xs = _data[xCh];
+        float[] ys = _data[yCh];
         int count = Math.Min(xs.Length, ys.Length);
         if (count == 0)
             return;
@@ -118,51 +157,64 @@ public class OscilloscopeDrawable(
         float centerY = rect.Top + rect.Height / 2;
 
         // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (size [px] / 10 [div])
-        float voltScaleX = VRef / display.ChannelVoltScale[xCh];
-        float voltScaleY = VRef / display.ChannelVoltScale[yCh];
-        float offsetX = display.ChannelOffset[xCh] * rect.Width / 6;
-        float offsetY = display.ChannelOffset[yCh] * rect.Height / 6;
+        float voltScaleX = VRef / _display.ChannelVoltScale[xCh];
+        float voltScaleY = VRef / _display.ChannelVoltScale[yCh];
+        float offsetX = OffsetPixels(xCh, rect.Width);
+        float offsetY = OffsetPixels(yCh, rect.Height);
 
-        var path = new PathF();
-        for (int i = 0; i < count; i++)
+        // Newest sample first. Samples that move less than one unit on screen are skipped, so
+        // slow signals still show a long stretch of the buffer; fast ones stop at the limit.
+        var   path   = new PathF();
+        int   points = 0;
+        float lastX  = 0f, lastY = 0f;
+        for (int i = count - 1; i >= 0 && points < MaxXYPoints; i--)
         {
-            float x = centerX + (xs[i] * voltScaleX * rect.Width / 10f) + offsetX;
-            float y = centerY - (ys[i] * voltScaleY * rect.Height / 10f) - offsetY;
+            float x = centerX + (xs[i] * voltScaleX * rect.Width / GridDivisions) + offsetX;
+            float y = centerY - (ys[i] * voltScaleY * rect.Height / GridDivisions) - offsetY;
             x = Math.Clamp(x, rect.Left, rect.Right);
             y = Math.Clamp(y, rect.Top, rect.Bottom);
 
-            if (i == 0)
+            if (points == 0)
+            {
                 path.MoveTo(x, y);
+            }
             else
+            {
+                float dx = x - lastX, dy = y - lastY;
+                if (dx * dx + dy * dy < 1f)
+                    continue;
                 path.LineTo(x, y);
+            }
+
+            lastX = x;
+            lastY = y;
+            points++;
         }
 
-        canvas.StrokeColor = AppRes.Color("OscXYTrace");
+        canvas.StrokeColor = _xyTraceColor;
         canvas.StrokeSize = 2;
         canvas.DrawPath(path);
     }
 
     private void DrawTriggerLine(ICanvas canvas, RectF rect)
     {
-        var triggerColor = AppRes.Color("OscTrigger");
         float centerY = rect.Top + rect.Height / 2;
 
-        // Get the offset of the trigger channel
-        int triggerChannelIndex = Math.Clamp(device.TriggerChannel, 0, data.ChannelCount - 1);
-        float channelOffset = display.ChannelOffset[triggerChannelIndex] * rect.Height / 6;
+        int triggerChannelIndex = Math.Clamp(_display.TriggerChannel, 0, _data.ChannelCount - 1);
+        float channelOffset = OffsetPixels(triggerChannelIndex, rect.Height);
 
-        // TriggerValue is in normalised ADC units (same scale as samples: ±1.0 = ±VRef).
-        // pixel_offset = triggerValue × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
-        float triggerVoltScale = VRef / display.ChannelVoltScale[triggerChannelIndex];
-        float triggerY = centerY - (device.TriggerValue * triggerVoltScale * rect.Height / 10f) - channelOffset;
+        // TriggerLevel is in normalised ADC units (same scale as samples: ±1.0 = ±VRef).
+        // pixel_offset = triggerLevel × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
+        float triggerVoltScale = VRef / _display.ChannelVoltScale[triggerChannelIndex];
+        float triggerY = centerY - (_display.TriggerLevel * triggerVoltScale * rect.Height / GridDivisions) - channelOffset;
 
-        canvas.StrokeColor = triggerColor;
+        canvas.StrokeColor = _triggerColor;
         canvas.StrokeSize = 1;
         canvas.StrokeDashPattern = [6, 4];
         canvas.DrawLine(rect.Left, triggerY, rect.Right, triggerY);
         canvas.StrokeDashPattern = null;
 
-        canvas.FontColor = triggerColor;
+        canvas.FontColor = _triggerColor;
         canvas.FontSize = 10;
         canvas.DrawString("T", rect.Right - 15, triggerY - 12, 14, 14,
             HorizontalAlignment.Center, VerticalAlignment.Center);
@@ -170,19 +222,22 @@ public class OscilloscopeDrawable(
 
     private void DrawChannel(ICanvas canvas, RectF rect, float[] samples, Color color, int channelIndex)
     {
+        int rate = _data.RateHz;
+        if (rate <= 0)
+            return;
+
         canvas.StrokeColor = color;
         canvas.StrokeSize = 2;
 
         var path = new PathF();
         float centerY = rect.Top + rect.Height / 2;
-        float channelOffset = display.ChannelOffset[channelIndex] * rect.Height / 6;
+        float channelOffset = OffsetPixels(channelIndex, rect.Height);
 
-        int rate = data.RateHz > 0 ? data.RateHz : 4096;
-        int visibleSamples = (int)(10.0 * display.TimeDivSeconds * rate);
+        int visibleSamples = (int)(GridDivisions * (double)_display.TimeDivSeconds * rate);
         visibleSamples = Math.Clamp(visibleSamples, 1, samples.Length);
 
         int startIndex;
-        if (display.DisplayFromEnd)
+        if (_display.DisplayFromEnd)
         {
             // No-trigger: show most recent data, anchored at right edge.
             startIndex = samples.Length - visibleSamples;
@@ -190,28 +245,40 @@ public class OscilloscopeDrawable(
         else
         {
             // Triggered: position the window so the trigger sits at TriggerHorizPosition.
-            int preTriggerView = (int)(display.TriggerHorizPosition * visibleSamples);
-            startIndex = display.TriggerPointIndex - preTriggerView;
+            int preTriggerView = (int)(_display.TriggerHorizPosition * visibleSamples);
+            startIndex = _display.TriggerPointIndex - preTriggerView;
             startIndex = Math.Clamp(startIndex, 0, Math.Max(0, samples.Length - visibleSamples));
         }
 
         // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
-        float voltScale = VRef / display.ChannelVoltScale[channelIndex];
+        float voltScale = VRef / _display.ChannelVoltScale[channelIndex];
 
         // In triggered mode, shift the waveform right by the sub-sample offset so the
         // interpolated threshold crossing lands exactly on the H-Pos grid line rather than
         // the first discrete sample above the trigger level (which is always slightly positive).
-        float subSampleShift = display.DisplayFromEnd ? 0f : display.TriggerSubSampleOffset;
+        float subSampleShift = _display.DisplayFromEnd ? 0f : _display.TriggerSubSampleOffset;
 
-        int endIndex = startIndex + visibleSamples;
-        for (int i = startIndex; i < endIndex; i++)
+        // More than 2 samples per column: draw only the minimum and maximum of each column.
+        int  columns  = Math.Max(1, (int)MathF.Ceiling(rect.Width));
+        bool decimate = visibleSamples > 2 * columns;
+        int  points   = visibleSamples;
+        if (decimate)
         {
-            float t = (float)(i - startIndex + subSampleShift) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
+            if (_selectedIndices.Length < 2 * columns)
+                _selectedIndices = new int[2 * columns];
+            points = TraceDecimator.SelectMinMax(
+                samples.AsSpan(startIndex, visibleSamples), columns, _selectedIndices);
+        }
+
+        for (int p = 0; p < points; p++)
+        {
+            int   i = decimate ? _selectedIndices[p] : p;   // relative to startIndex
+            float t = (i + subSampleShift) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
             float x = rect.Left + t * rect.Width;
-            float y = centerY - (samples[i] * voltScale * rect.Height / 10f) - channelOffset;
+            float y = centerY - (samples[startIndex + i] * voltScale * rect.Height / GridDivisions) - channelOffset;
             y = Math.Clamp(y, rect.Top, rect.Bottom);
 
-            if (i == startIndex)
+            if (p == 0)
                 path.MoveTo(x, y);
             else
                 path.LineTo(x, y);
@@ -222,18 +289,86 @@ public class OscilloscopeDrawable(
 
     private void DrawTriggerPositionMarker(ICanvas canvas, RectF rect)
     {
-        float x = rect.Left + display.TriggerHorizPosition * rect.Width;
-        const float w = 6f;  // half-width of the triangle base
-        const float h = 9f;  // height of the triangle
+        float x = rect.Left + _display.TriggerHorizPosition * rect.Width;
 
         // Downward-pointing filled triangle sitting on the top edge of the display
         var path = new PathF();
-        path.MoveTo(x - w, rect.Top);
-        path.LineTo(x + w, rect.Top);
-        path.LineTo(x,     rect.Top + h);
+        path.MoveTo(x - MarkerHalfWidth, rect.Top);
+        path.LineTo(x + MarkerHalfWidth, rect.Top);
+        path.LineTo(x,                   rect.Top + MarkerLength);
         path.Close();
 
-        canvas.FillColor = AppRes.Color("OscTrigger");
+        canvas.FillColor = _triggerColor;
         canvas.FillPath(path);
     }
+
+    /// <summary>
+    /// Marks each visible channel's zero line at the left edge with a triangle and the channel number.
+    /// A zero line above or below the display shows as an arrow at that edge.
+    /// </summary>
+    private void DrawZeroMarkers(ICanvas canvas, RectF rect)
+    {
+        const float slotWidth = 2 * MarkerHalfWidth + 12f;   // marker plus channel number
+        float halfLength = MarkerLength / 2;
+        float centerY    = rect.Top + rect.Height / 2;
+
+        Span<float> placedY = stackalloc float[_data.ChannelCount];
+        int placed = 0;
+
+        canvas.FontSize = 10;
+        for (int channelIndex = 0; channelIndex < _data.ChannelCount; channelIndex++)
+        {
+            if (!_display.ChannelVisible[channelIndex])
+                continue;
+
+            float zeroY   = centerY - OffsetPixels(channelIndex, rect.Height);
+            bool  isAbove = zeroY < rect.Top;
+            bool  isBelow = zeroY > rect.Bottom;
+            float y = isAbove ? rect.Top + halfLength
+                    : isBelow ? rect.Bottom - halfLength
+                    : zeroY;
+
+            // Markers at about the same height sit side by side, so every number stays readable.
+            float left = rect.Left;
+            for (int other = 0; other < placed; other++)
+            {
+                if (MathF.Abs(placedY[other] - y) < 2 * MarkerHalfWidth)
+                    left += slotWidth;
+            }
+            placedY[placed++] = y;
+
+            var path = new PathF();
+            if (isAbove)        // arrow up at the top edge
+            {
+                path.MoveTo(left + MarkerHalfWidth,     y - halfLength);
+                path.LineTo(left + 2 * MarkerHalfWidth, y + halfLength);
+                path.LineTo(left,                       y + halfLength);
+            }
+            else if (isBelow)   // arrow down at the bottom edge
+            {
+                path.MoveTo(left,                       y - halfLength);
+                path.LineTo(left + 2 * MarkerHalfWidth, y - halfLength);
+                path.LineTo(left + MarkerHalfWidth,     y + halfLength);
+            }
+            else                // pointing right at the zero line
+            {
+                path.MoveTo(left,                y - MarkerHalfWidth);
+                path.LineTo(left + MarkerLength, y);
+                path.LineTo(left,                y + MarkerHalfWidth);
+            }
+            path.Close();
+
+            Color color = _channelColors[channelIndex];
+            canvas.FillColor = color;
+            canvas.FillPath(path);
+
+            canvas.FontColor = color;
+            canvas.DrawString((channelIndex + 1).ToString(), left + 2 * MarkerHalfWidth, y - 7, 12, 14,
+                HorizontalAlignment.Center, VerticalAlignment.Center);
+        }
+    }
+
+    /// <summary>A channel's position offset (in divisions) in pixels, for a display side of this size.</summary>
+    private float OffsetPixels(int channelIndex, float size) =>
+        _display.ChannelOffset[channelIndex] * size / GridDivisions;
 }

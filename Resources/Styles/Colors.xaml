@@ -9,12 +9,10 @@
     <Color x:Key="PrimaryDarkText">#FFFFFF</Color>
     <Color x:Key="Secondary">#DFD8F7</Color>
     <Color x:Key="SecondaryDarkText">#9880e5</Color>
-    <Color x:Key="Tertiary">#2B0B98</Color>
 
     <Color x:Key="White">White</Color>
     <Color x:Key="Black">Black</Color>
     <Color x:Key="Magenta">#D600AA</Color>
-    <Color x:Key="MidnightBlue">#190649</Color>
     <Color x:Key="OffBlack">#1f1f1f</Color>
 
     <Color x:Key="Gray100">#E1E1E1</Color>
@@ -28,8 +26,9 @@
 
     <!-- Oscilloscope theme colors -->
     <Color x:Key="Accent">#d40000</Color>
-    <Color x:Key="Valid">#3b64e3</Color>
-    <Color x:Key="OscNoTrigger">#e8a020</Color>
+    <Color x:Key="Valid">#10AE4D</Color>
+    <Color x:Key="OscNoTrigger">#EB7F21</Color>
+    <Color x:Key="OscNoConnection">#d40000</Color>
 
     <Color x:Key="OscBg">#1a1a1a</Color>
     <Color x:Key="OscDisplayBg">#0a0a0a</Color>
@@ -41,10 +40,11 @@
     <Color x:Key="OscControlText">#cccccc</Color>
     
     <Color x:Key="OscChannelGroupBg">#333333</Color>
+    <!-- OscChannel{i}: read by index (AppRes.ChannelColor); 2 and 3 are ready for more channels -->
     <Color x:Key="OscChannel0">#ffaa00</Color>
-    <Color x:Key="OscChannel1">#96ed85</Color>
+    <Color x:Key="OscChannel1">#acd4f5</Color>
     <Color x:Key="OscChannel2">#e485ed</Color>
-    <Color x:Key="OscChannel3">#acd4f5</Color>
+    <Color x:Key="OscChannel3">#96ed85</Color>
     
     <Color x:Key="OscTrigger">#ff3030</Color>
     <Color x:Key="OscGridLine">#2a1a1a</Color>
@@ -56,7 +56,7 @@
     <Color x:Key="OscXYGridDot">#3a2a3a</Color>
     <Color x:Key="OscXYGridCenter">#5a4a5a</Color>
 
-    <Color x:Key="OscRunMode">#10db0c</Color>
+    <Color x:Key="OscRunMode">#10AE4D</Color>
     <Color x:Key="OscSingleMode">#dbc70c</Color>
 
 </ResourceDictionary>

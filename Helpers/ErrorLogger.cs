@@ -1,46 +1,41 @@
-using System;
-using System.IO;
-using System.Threading.Tasks;
+namespace ohmscilloscope.Helpers;
 
-namespace ohmscilloscope.Helpers
+/// <summary>
+/// Logs errors to a text file in the app data directory.
+/// </summary>
+public static class ErrorLogger
 {
-    /// <summary>
-    /// Logs errors to a text file in the app data directory.
-    /// </summary>
-    public static class ErrorLogger
+    private static readonly string LogFilePath;
+
+    static ErrorLogger()
     {
-        private static readonly string _logFilePath;
+        string appDataPath    = FileSystem.AppDataDirectory;
+        string resultsFolder  = Path.Combine(appDataPath, "results");
 
-        static ErrorLogger()
+        // CreateDirectory is idempotent — no need for an Exists guard.
+        Directory.CreateDirectory(resultsFolder);
+
+        LogFilePath = Path.Combine(resultsFolder, "errors.log");
+    }
+
+    /// <summary>
+    /// Logs an error message with a UTC timestamp to the error log file.
+    /// </summary>
+    public static async Task LogErrorAsync(string message, Exception? exception = null)
+    {
+        try
         {
-            string appDataPath = FileSystem.AppDataDirectory;
-            string resultsFolder = Path.Combine(appDataPath, "results");
+            string timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fffZ");
+            string logEntry  = $"[{timestamp}] {message}";
 
-            if (!Directory.Exists(resultsFolder))
-                Directory.CreateDirectory(resultsFolder);
+            if (exception != null)
+                logEntry += $"\n  Exception: {exception.Message}\n  StackTrace: {exception.StackTrace}\n";
 
-            _logFilePath = Path.Combine(resultsFolder, "errors.log");
+            await File.AppendAllTextAsync(LogFilePath, logEntry + "\n");
         }
-
-        /// <summary>
-        /// Logs an error message with timestamp to the error log file.
-        /// </summary>
-        public static async Task LogErrorAsync(string message, Exception? exception = null)
+        catch (Exception ex)
         {
-            try
-            {
-                string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
-                string logEntry = $"[{timestamp}] {message}";
-
-                if (exception != null)
-                    logEntry += $"\n  Exception: {exception.Message}\n  StackTrace: {exception.StackTrace}\n";
-
-                await File.AppendAllTextAsync(_logFilePath, logEntry + "\n");
-            }
-            catch
-            {
-                // Ignore logging errors
-            }
+            System.Diagnostics.Debug.WriteLine($"[ErrorLogger] Failed to write log entry: {ex.Message}");
         }
     }
 }

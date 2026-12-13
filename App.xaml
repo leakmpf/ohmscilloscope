@@ -11,8 +11,15 @@
                 <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- Converters -->
+            <!-- Converters (app-wide, so ContentViews such as ChannelBadge can use them too) -->
             <conv:InvertedBoolConverter x:Key="InvertedBoolConverter" />
+            <conv:BoolToChannelColorConverter x:Key="BoolToChannelColorConverter" />
+            <conv:DisplayBorderColorConverter x:Key="DisplayBorderColorConverter" />
+            <conv:AcquisitionModeColorConverter x:Key="AcquisitionModeColorConverter" />
+            <!-- Accent while a button is active / selected, neutral otherwise -->
+            <conv:BoolToColorConverter x:Key="ActiveButtonColorConverter"
+                                       TrueColor="{StaticResource Accent}"
+                                       FalseColor="{StaticResource OscControlBg}" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -1,10 +1,12 @@
 namespace ohmscilloscope.Models;
 
-public class AcquisitionResult
+/// <summary>One finished capture of the acquisition engine, handed to the UI.</summary>
+public record AcquisitionResult
 {
     public AcquisitionDisplayState State { get; init; }
 
-    // Full buffer: ~200 divs for no-trigger; ~200 divs for triggered (full pre + full post)
+    // No trigger: pre + search buffer (200 divs).
+    // Triggered: pre buffer + search buffer up to the trigger + post buffer (200–300 divs).
     public float[][] DisplaySamples { get; init; } = [];
 
     // true  → show from end (no-trigger: most recent data on right)

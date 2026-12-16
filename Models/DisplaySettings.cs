@@ -6,6 +6,9 @@ namespace ohmscilloscope.Models;
 /// </summary>
 public class DisplaySettings
 {
+    /// <summary>Grid divisions across the display, in both directions.</summary>
+    public const int GridDivisions = 10;
+
     // Display mode and, for XY mode, which channels drive the X and Y axes.
     public DisplayMode Mode { get; set; } = DisplayMode.YT;
     public int XChannel { get; set; }
@@ -33,6 +36,15 @@ public class DisplaySettings
     // Vertical position of each channel's zero line in divisions (display = 10 div, center = 0).
     public float[] ChannelOffset { get; }
     public float[] ChannelVoltScale { get; }
+
+    // Cursors, drawn in Y-T mode while the cursor menu is open. X in divisions from the
+    // left edge (0–10), Y in divisions from the center (±5).
+    public bool ShowCursorX { get; set; }
+    public bool ShowCursorY { get; set; }
+    public float CursorX1Div { get; set; }
+    public float CursorX2Div { get; set; }
+    public float CursorY1Div { get; set; }
+    public float CursorY2Div { get; set; }
 
     public DisplaySettings(int channelCount)
     {

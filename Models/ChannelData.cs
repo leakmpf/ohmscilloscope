@@ -7,6 +7,9 @@ namespace ohmscilloscope.Models;
 /// </summary>
 public class ChannelData
 {
+    /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±ReferenceVolts.</summary>
+    public const float ReferenceVolts = 2.5f;
+
     private readonly float[][] _samples;
 
     public int ChannelCount { get; }

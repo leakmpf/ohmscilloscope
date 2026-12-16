@@ -9,7 +9,51 @@ namespace ohmscilloscope.Helpers;
 /// </summary>
 public static class UnitFormat
 {
+    /// <summary>Shown when a readout has no value, e.g. a frequency without a full period.</summary>
+    public const string NoValue = "—";
+
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+
+    // Readouts: three significant digits; values below one nano-unit are rounding noise.
+    private const int    SignificantDigits   = 3;
+    private const int    MaxRoundingDecimals = 15;   // limit of Math.Round
+    private const double SmallestReadout     = 1e-9;
+
+    /// <summary>
+    /// A readout with SI prefix and three significant digits, e.g. "-2.50ms", "1.25kHz", "350mV".
+    /// Cursor and measurement values span many decades, so the prefix follows the value.
+    /// </summary>
+    public static string FormatSi(double value, string unit)
+    {
+        if (!double.IsFinite(value))
+            return NoValue;
+        if (Math.Abs(value) < SmallestReadout)
+            return $"0{unit}";
+
+        // Round to three significant digits first, so 999.96 shows as "1.00k" and not "1000".
+        int    decimals = SignificantDigits - 1 - (int)Math.Floor(Math.Log10(Math.Abs(value)));
+        double rounded  = decimals >= 0 ? Math.Round(value, Math.Min(decimals, MaxRoundingDecimals)) : value;
+
+        (double scale, string prefix) = Math.Abs(rounded) switch
+        {
+            >= 1e6  => (1e-6, "M"),
+            >= 1e3  => (1e-3, "k"),
+            >= 1    => (1.0,  ""),
+            >= 1e-3 => (1e3,  "m"),
+            >= 1e-6 => (1e6,  "µ"),
+            _       => (1e9,  "n")
+        };
+
+        double scaled = rounded * scale;
+        string format = Math.Abs(scaled) >= 100 ? "0"
+                      : Math.Abs(scaled) >= 10  ? "0.0"
+                      : "0.00";
+        return $"{scaled.ToString(format, Invariant)}{prefix}{unit}";
+    }
+
+    /// <summary>A percentage with one decimal, e.g. "33.3%".</summary>
+    public static string FormatPercent(double percent) =>
+        double.IsFinite(percent) ? $"{percent.ToString("0.0", Invariant)}%" : NoValue;
 
     /// <summary>Time/Div label, e.g. "250µs/div", "10ms/div", "1.5ms/div", "1s/div".</summary>
     public static string FormatTimeDiv(float seconds)

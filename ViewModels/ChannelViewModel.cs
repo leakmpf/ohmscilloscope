@@ -7,7 +7,7 @@ namespace ohmscilloscope.ViewModels;
 
 /// <summary>
 /// One input channel in the control panel: visibility, position, coupling, gain, Volt/Div
-/// and the gain correction of the calibration menu.
+/// and the gain correction per gain step of the calibration menu.
 /// Exposes state only; the view derives the channel's colors from <see cref="Index"/>.
 /// </summary>
 public partial class ChannelViewModel : ObservableObject
@@ -37,13 +37,16 @@ public partial class ChannelViewModel : ObservableObject
     public const float  GainCorrectionStep     = 0.001f;
     private const int   GainCorrectionDecimals = 3;
 
-    private const int   GainStepCount  = 10;
-    private const int   MaxGainIndex   = GainStepCount - 1;
     private const float VoltDivEpsilon = 1e-5f;
 
-    // Poti values sent with RECONFIG: 0..1023 in equal steps.
-    private static readonly ushort[] GainSteps =
-        Enumerable.Range(0, GainStepCount).Select(i => (ushort)Math.Round(i * 1023.0 / MaxGainIndex)).ToArray();
+    // Gain steps of the analog front end: the input range in volts, and the poti value that
+    // RECONFIG sends for it (index = gain step). The poti values were set for the analog board.
+    // From 10 V on the poti is at its end (1023), so these ranges reach the device with the
+    // same setting; each still has its own correction factor.
+    private static readonly float[]  GainRangeSteps = [1f,  2f,  3f,  5f,  8f,  10f,  12f,  16f,  24f];
+    private static readonly ushort[] GainPotiSteps  = [230, 650, 750, 900, 950, 1023, 1023, 1023, 1023];
+
+    private static readonly int MaxGainIndex = GainRangeSteps.Length - 1;
 
     // Display-side Volt/Div in V/div (never sent to hardware).
     // The < > buttons jump along this 1-2-5 sequence; slider and typed entry move
@@ -56,10 +59,24 @@ public partial class ChannelViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(GainValue))]
+    [NotifyPropertyChangedFor(nameof(GainRangeVolts))]
     [NotifyPropertyChangedFor(nameof(GainText))]
     [NotifyPropertyChangedFor(nameof(IsIncreaseGainActive))]
     [NotifyPropertyChangedFor(nameof(IsDecreaseGainActive))]
+    [NotifyPropertyChangedFor(nameof(IsGainReconfigPending))]
+    [NotifyPropertyChangedFor(nameof(GainCorrection))]
+    [NotifyPropertyChangedFor(nameof(GainCorrectionText))]
+    [NotifyPropertyChangedFor(nameof(IsGainCorrected))]
+    [NotifyPropertyChangedFor(nameof(IsIncreaseGainCorrectionActive))]
+    [NotifyPropertyChangedFor(nameof(IsDecreaseGainCorrectionActive))]
     private int gainIndex;
+
+    // Gain step the device runs with: set by the main ViewModel after a successful RECONFIG,
+    // -1 before the first one. Its correction factor is the one applied to the samples.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsGainReconfigPending))]
+    [NotifyPropertyChangedFor(nameof(AppliedGainCorrection))]
+    private int configuredGainIndex = -1;
 
     [ObservableProperty]
     private bool isVoltDivEntryVisible;
@@ -67,14 +84,9 @@ public partial class ChannelViewModel : ObservableObject
     [ObservableProperty]
     private string voltDivEntryText = "";
 
-    // Hardware-specific correction; the samples of this channel are multiplied by it.
-    // Set only through ClampGainCorrection, so it stays on the 0.001 grid.
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(GainCorrectionText))]
-    [NotifyPropertyChangedFor(nameof(IsGainCorrected))]
-    [NotifyPropertyChangedFor(nameof(IsIncreaseGainCorrectionActive))]
-    [NotifyPropertyChangedFor(nameof(IsDecreaseGainCorrectionActive))]
-    private float gainCorrection = 1f;
+    // Not [ObservableProperty]: one hardware-specific factor per gain step, because the error of
+    // the analog path differs between the steps. Values stay on the 0.001 grid (ClampGainCorrection).
+    private readonly float[] _gainCorrections = new float[GainRangeSteps.Length];
 
     [ObservableProperty]
     private bool isGainCorrectionEntryVisible;
@@ -123,8 +135,35 @@ public partial class ChannelViewModel : ObservableObject
         }
     }
 
-    public ushort GainValue => GainSteps[GainIndex];
-    public string GainText  => GainValue.ToString();
+    /// <summary>Poti value sent with RECONFIG for the selected gain step.</summary>
+    public ushort GainValue => GainPotiSteps[GainIndex];
+
+    /// <summary>Input range of the selected gain step in volts.</summary>
+    public float GainRangeVolts => GainRangeSteps[GainIndex];
+
+    public string GainText => UnitFormat.FormatRangeVolts(GainRangeVolts);
+
+    /// <summary>Input ranges of all gain steps in volts, index = gain step.</summary>
+    public static IReadOnlyList<float> GainRanges => GainRangeSteps;
+
+    /// <summary>Gain step with this input range; -1 if there is none.</summary>
+    public static int GainIndexOf(float rangeVolts) => Array.IndexOf(GainRangeSteps, rangeVolts);
+
+    /// <summary>Correction factors of all gain steps, index = gain step.</summary>
+    public IReadOnlyList<float> GainCorrections => _gainCorrections;
+
+    /// <summary>Correction factor of the selected gain step, edited in the calibration menu.</summary>
+    public float GainCorrection => _gainCorrections[GainIndex];
+
+    /// <summary>
+    /// Factor of the gain step the device runs with; 1.0 before the first RECONFIG,
+    /// because the device's gain is unknown then.
+    /// </summary>
+    public float AppliedGainCorrection =>
+        ConfiguredGainIndex >= 0 ? _gainCorrections[ConfiguredGainIndex] : 1f;
+
+    /// <summary>True when the selected gain differs from the one on the device: RECONFIG is due.</summary>
+    public bool IsGainReconfigPending => GainIndex != ConfiguredGainIndex;
 
     public float VoltDivVolts
     {
@@ -155,7 +194,7 @@ public partial class ChannelViewModel : ObservableObject
 
     public string GainCorrectionText => UnitFormat.FormatFactor(GainCorrection);
 
-    /// <summary>True when a correction other than ×1.000 is applied.</summary>
+    /// <summary>True when the selected gain step has a correction other than ×1.000.</summary>
     public bool IsGainCorrected => GainCorrection != 1f;
 
     // Active controls are drawn in the channel color. They are collapsed while the channel is
@@ -173,7 +212,15 @@ public partial class ChannelViewModel : ObservableObject
     {
         Index = index;
         DisplayNumber = (index + 1).ToString();
+        Array.Fill(_gainCorrections, 1f);
     }
+
+    // -------------------------------------------------------------------------
+    // Property change hooks
+    // -------------------------------------------------------------------------
+
+    // The open entry belongs to the factor of the previous gain step.
+    partial void OnGainIndexChanged(int value) => IsGainCorrectionEntryVisible = false;
 
     // -------------------------------------------------------------------------
     // Commands
@@ -261,14 +308,14 @@ public partial class ChannelViewModel : ObservableObject
     private void IncreaseGainCorrection()
     {
         IsGainCorrectionEntryVisible = false;
-        GainCorrection = ClampGainCorrection(GainCorrection + GainCorrectionStep);
+        SetGainCorrection(GainIndex, GainCorrection + GainCorrectionStep);
     }
 
     [RelayCommand]
     private void DecreaseGainCorrection()
     {
         IsGainCorrectionEntryVisible = false;
-        GainCorrection = ClampGainCorrection(GainCorrection - GainCorrectionStep);
+        SetGainCorrection(GainIndex, GainCorrection - GainCorrectionStep);
     }
 
     [RelayCommand]
@@ -284,7 +331,7 @@ public partial class ChannelViewModel : ObservableObject
     {
         float? factor = UnitFormat.ParseFactor(GainCorrectionEntryText);
         if (factor.HasValue)
-            GainCorrection = ClampGainCorrection(factor.Value);
+            SetGainCorrection(GainIndex, factor.Value);
         IsGainCorrectionEntryVisible = false;
     }
 
@@ -292,12 +339,33 @@ public partial class ChannelViewModel : ObservableObject
     private void ResetGainCorrection()
     {
         IsGainCorrectionEntryVisible = false;
-        GainCorrection = 1f;
+        SetGainCorrection(GainIndex, 1f);
     }
 
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Sets the factor of one gain step, clamped with <see cref="ClampGainCorrection"/>.
+    /// Raises <see cref="GainCorrections"/>, so the main ViewModel saves the table.
+    /// </summary>
+    public void SetGainCorrection(int gainIndex, float factor)
+    {
+        float clamped = ClampGainCorrection(factor);
+        if (_gainCorrections[gainIndex] == clamped) return;
+        _gainCorrections[gainIndex] = clamped;
+
+        OnPropertyChanged(nameof(GainCorrections));
+        if (gainIndex == ConfiguredGainIndex)
+            OnPropertyChanged(nameof(AppliedGainCorrection));
+        if (gainIndex != GainIndex) return;
+        OnPropertyChanged(nameof(GainCorrection));
+        OnPropertyChanged(nameof(GainCorrectionText));
+        OnPropertyChanged(nameof(IsGainCorrected));
+        OnPropertyChanged(nameof(IsIncreaseGainCorrectionActive));
+        OnPropertyChanged(nameof(IsDecreaseGainCorrectionActive));
+    }
 
     /// <summary>
     /// Clamps a gain correction to its range and rounds it to three decimals, so repeated

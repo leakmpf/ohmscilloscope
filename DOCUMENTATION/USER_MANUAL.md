@@ -126,7 +126,7 @@ Each channel has its own color.
 
 ### Gain
 
-Sets the input amplifier in ten steps. The number is the raw value for the hardware (0 to 1023), not a factor.
+Sets the input range in nine steps: 1, 2, 3, 5, 8, 10, 12, 16 and 24 V. Each range has its own [gain correction](#12-gain-calibration).
 
 ### Volt/Div
 
@@ -184,23 +184,24 @@ Press **Math** under the display. The math trace combines two channels and is dr
 
 ## 12. Gain calibration
 
-Component tolerances make every device read its inputs a little too high or too low. Press **Gain Cal** under the display to correct this once per device. Each channel has a factor. The app multiplies every received sample of the channel by it, so the display, the trigger, the cursors and the measurements all use the corrected values.
+Component tolerances make every device read its inputs a little too high or too low, and the error differs between the input ranges. Press **Gain Cal** under the display to correct this once per device. Each channel has one factor per input range. The app multiplies every received sample of the channel by the factor of the range the device runs with, so the display, the trigger, the cursors and the measurements all use the corrected values.
 
+- **The range** at the top of each channel is the same setting as **Gain** in the normal menu. The factor below it belongs to this range. After changing the range, press **RECONFIG**: until then the menu shows a note, and the samples still use the factor of the previous range.
 - **< and >** change the factor by 0.001. Tap the value to type it, e.g. `1.025` or `0,98`.
-- **Reset** sets the factor back to ×1.000. The button is in the channel color while a correction is set.
+- **Reset** sets the factor of the shown range back to ×1.000. The button is in the channel color while a correction is set.
 - The factor ranges from ×0.500 to ×2.000.
 - The factors are stored on this computer or tablet in `calibration.json`. The menu shows the full path. The app reads the file at every start.
 - A new factor applies to samples received from then on. A stopped picture does not change.
-- The factor is the same for every gain setting. Calibrate at the gain you use most.
 
 ### Calibrate a channel
 
 1. Connect a generator with a known amplitude, e.g. a 1 kHz sine with 2 Vpp, to the channel.
-2. Press **RECONFIG** and switch to **RUN**. Adjust Time/Div so that several periods are visible.
+2. Press **Gain Cal**, choose the input range of the channel and press **RECONFIG**. Switch to **RUN** and adjust Time/Div so that several periods are visible.
 3. Press **Measure** and read **Vpp** of the channel.
 4. Calculate the factor: known amplitude divided by measured amplitude, e.g. 2.00 V / 1.95 V = 1.026.
 5. Press **Gain Cal** and type the factor for the channel.
 6. Check **Vpp** in the Measure menu again.
+7. Repeat from step 2 for each input range you use.
 
 ## 13. Connection
 

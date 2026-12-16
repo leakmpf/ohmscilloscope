@@ -103,6 +103,9 @@ public static class UnitFormat
     public static string FormatSquareVoltDiv(float squareVolts) =>
         $"{squareVolts.ToString("0.##", Invariant)}V²/div";
 
+    /// <summary>Input range of a gain step, e.g. "1V", "24V".</summary>
+    public static string FormatRangeVolts(float volts) => $"{volts.ToString("0.#", Invariant)}V";
+
     /// <summary>Gain correction factor with three decimals, e.g. "×1.000", "×0.985".</summary>
     public static string FormatFactor(float factor) => $"×{factor.ToString("0.000", Invariant)}";
 

@@ -230,16 +230,13 @@ public partial class OscilloscopeViewModel : ObservableObject
         ConnectionReadouts = [_packetsPerSecond, _lostPackets, _queueDrops, _latePackets, _invalidPackets, _socketErrors];
 
         // Before the channels are wired up, so loading does not save the file again.
-        float[] gainFactors = calibrationStore.Load()?.ChannelGainFactors ?? [];
+        var calibration = calibrationStore.Load();
 
         for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
         {
-            var channel = new ChannelViewModel(channelIndex)
-            {
-                GainCorrection = channelIndex < gainFactors.Length
-                    ? ChannelViewModel.ClampGainCorrection(gainFactors[channelIndex])
-                    : 1f,
-            };
+            var channel = new ChannelViewModel(channelIndex);
+            if (calibration != null && channelIndex < calibration.Channels.Count)
+                LoadGainCorrections(channel, calibration.Channels[channelIndex]);
             channel.PropertyChanged += OnChannelPropertyChanged;
             Channels.Add(channel);
 
@@ -361,10 +358,12 @@ public partial class OscilloscopeViewModel : ObservableObject
             case nameof(ChannelViewModel.VoltDivVolts):
                 Display.ChannelVoltScale[channel.Index] = channel.VoltDivVolts;
                 break;
-            case nameof(ChannelViewModel.GainCorrection):
-                // Applies to samples received from now on; the trace on screen stays as it is.
-                _udpService?.SetGainCorrection(channel.Index, channel.GainCorrection);
+            case nameof(ChannelViewModel.GainCorrections):
                 _ = SaveCalibrationAsync();
+                return;
+            case nameof(ChannelViewModel.AppliedGainCorrection):
+                // Applies to samples received from now on; the trace on screen stays as it is.
+                _udpService?.SetGainCorrection(channel.Index, channel.AppliedGainCorrection);
                 return;
             default:
                 return;   // nothing the display shows
@@ -402,6 +401,9 @@ public partial class OscilloscopeViewModel : ObservableObject
         if (_udpService == null)
             return;
 
+        // The gain may change while waiting for the ACK: remember what was sent.
+        int[] sentGainIndices = [Channels[0].GainIndex, Channels[1].GainIndex];
+
         var status = await _udpService.SendConfigAndWaitAckAsync(
             Channels[0].GainValue,
             Channels[1].GainValue,
@@ -410,6 +412,9 @@ public partial class OscilloscopeViewModel : ObservableObject
 
         if (status == ConfigStatus.Ok)
         {
+            // Selects the correction factor that matches the device's gain from now on.
+            for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
+                Channels[channelIndex].ConfiguredGainIndex = sentGainIndices[channelIndex];
             IsReconfigDone = true;
             return;
         }
@@ -561,7 +566,7 @@ public partial class OscilloscopeViewModel : ObservableObject
 
         var udpService = new OscilloscopeUdpService();
         foreach (var channel in Channels)
-            udpService.SetGainCorrection(channel.Index, channel.GainCorrection);
+            udpService.SetGainCorrection(channel.Index, channel.AppliedGainCorrection);
 
         // Raised on the UDP process task: the engine never runs on the main thread.
         udpService.FrameReceived += frame =>
@@ -623,13 +628,37 @@ public partial class OscilloscopeViewModel : ObservableObject
     // Data loading
     // -------------------------------------------------------------------------
 
-    /// <summary>Writes the gain correction of all channels; tells the user once if that fails.</summary>
+    /// <summary>
+    /// Takes the factors of one channel from the calibration file. Steps are matched by their
+    /// input range; steps missing from the file keep ×1.000.
+    /// </summary>
+    private static void LoadGainCorrections(ChannelViewModel channel, ChannelGainCalibration calibration)
+    {
+        foreach (var step in calibration.Steps)
+        {
+            int gainIndex = ChannelViewModel.GainIndexOf(step.RangeVolts);
+            if (gainIndex >= 0)
+                channel.SetGainCorrection(gainIndex, step.Factor);
+        }
+    }
+
+    /// <summary>Writes the gain correction of all channels and steps; tells the user once if that fails.</summary>
     private async Task SaveCalibrationAsync()
     {
-        var calibration = new GainCalibration
+        var calibration = new GainCalibration();
+        foreach (var channel in Channels)
         {
-            ChannelGainFactors = [.. Channels.Select(channel => channel.GainCorrection)],
-        };
+            var channelCalibration = new ChannelGainCalibration();
+            for (int gainIndex = 0; gainIndex < channel.GainCorrections.Count; gainIndex++)
+            {
+                channelCalibration.Steps.Add(new GainStepCalibration
+                {
+                    RangeVolts = ChannelViewModel.GainRanges[gainIndex],
+                    Factor     = channel.GainCorrections[gainIndex],
+                });
+            }
+            calibration.Channels.Add(channelCalibration);
+        }
 
         if (await _calibrationStore.SaveAsync(calibration) || _calibrationSaveFailed)
             return;

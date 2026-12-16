@@ -127,7 +127,7 @@ sequenceDiagram
     M->>DI: MainPage (transient)
     Note over P,DI: App creates the window with AppShell, which requests MainPage
     DI->>VM: new OscilloscopeViewModel(dialogService, calibrationStore)
-    VM->>VM: CalibrationStore.Load(), set GainCorrection of each channel
+    VM->>VM: CalibrationStore.Load(), SetGainCorrection() per channel and range
     VM->>VM: create AcquisitionEngine
     VM->>UDP: new, SetGainCorrection(), subscribe to events, Start()
     DI->>Page: new MainPage(viewModel)
@@ -234,9 +234,15 @@ Coupling is `0` for DC and `2` for AC. The values 1 and 3 were the former 50 Ω 
 | `0x08` | DC | AC |
 | `0x0A` | AC | AC |
 
-The app offers ten gain steps: 0, 114, 227, 341, 455, 568, 682, 796, 909 and 1023.
+The app offers nine input ranges. `ChannelViewModel` maps each one to the poti value it sends:
 
-**Example**, gain 114 and 1023, channel 1 DC, channel 2 AC: `01 00 00 CF` `72 00` `FF 03` `08`.
+| Range | 1 V | 2 V | 3 V | 5 V | 8 V | 10 V | 12 V | 16 V | 24 V |
+|---|---|---|---|---|---|---|---|---|---|
+| Poti | 230 | 650 | 750 | 900 | 950 | 1023 | 1023 | 1023 | 1023 |
+
+From 10 V on the poti is at its end, so these ranges reach the device with the same setting. Each still has its own gain correction.
+
+**Example**, ranges 1 V and 24 V, channel 1 DC, channel 2 AC: `01 00 00 CF` `E6 00` `FF 03` `08`.
 
 ### 4.4 Acknowledgement
 
@@ -533,23 +539,32 @@ The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`Contro
 
 ### Gain calibration
 
-Component tolerances make each board read its inputs a little too high or too low. The **Gain Cal** soft key opens the `Calibration` menu with one factor per channel (`ChannelViewModel.GainCorrection`, ×0.500 to ×2.000 in steps of 0.001).
+Component tolerances make each board read its inputs a little too high or too low, and the error differs between the input ranges. The **Gain Cal** soft key opens the `Calibration` menu with one factor per channel and input range (`ChannelViewModel.GainCorrections`, ×0.500 to ×2.000 in steps of 0.001). The menu edits `GainCorrection`, the factor of the selected range (`GainIndex`), and changes the range with the same commands as the main menu.
 
-- **Where it acts.** `OscilloscopeUdpService.Normalise()` multiplies every sample by the factor of its channel. Trigger, display, cursors and measurements therefore all see the corrected values, and the trigger level stays consistent with the trace. The factor is never sent to the device.
+- **Which factor acts.** The samples use `AppliedGainCorrection`, the factor of `ConfiguredGainIndex`: the range the device runs with. `ReconfigAsync()` sets it after an `Ok`, to the range that was sent. Before the first RECONFIG the factor is 1.0, because the device's range is unknown. `IsGainReconfigPending` shows a note while the selected range differs.
+- **Where it acts.** `OscilloscopeUdpService.Normalise()` multiplies every sample by the applied factor of its channel. Trigger, display, cursors and measurements therefore all see the corrected values, and the trigger level stays consistent with the trace. The factor is never sent to the device.
 - **Threading.** `SetGainCorrection()` writes the factor with `Volatile.Write`. The process task reads it once per frame. A new factor applies from the next frame on; a stopped trace is not rescaled.
 - **Storage.** `CalibrationStore` writes `GainCalibration` as indented JSON to `calibration.json` in `FileSystem.AppDataDirectory`:
 
   ```json
   {
-    "ChannelGainFactors": [
-      1.025,
-      0.987
+    "Channels": [
+      {
+        "Steps": [
+          { "RangeVolts": 1, "Factor": 1.025 },
+          { "RangeVolts": 2, "Factor": 0.998 },
+          ...
+          { "RangeVolts": 24, "Factor": 1 }
+        ]
+      },
+      { "Steps": [ ... ] }
     ]
   }
   ```
 
+  Channels are in order. Steps are matched by `RangeVolts`, not by the poti value, because several ranges share a poti value. Steps missing from the file keep ×1.000. A file in the first format (`ChannelGainFactors`, one factor per channel) is read as empty.
+
   The ViewModel reads the file once in its constructor, before it subscribes to the channels, so loading does not write it again. Each change saves the whole file. `SaveAsync()` writes a temporary file and then replaces the old one, and when several saves wait, only the newest state is written. A missing or broken file means ×1.000 for all channels; a broken file is logged. Loaded values are clamped with `ChannelViewModel.ClampGainCorrection()`. Serialization uses the source-generated `CalibrationJsonContext`, so trimming on Android cannot remove what it needs.
-- **One factor per channel.** The factor does not depend on the gain step. See [Known limitations](#10-known-limitations).
 
 ## 7. Threading
 
@@ -729,10 +744,15 @@ classDiagram
         +float OffsetSliderValue
         +CouplingMode Coupling
         +int GainIndex
+        +int ConfiguredGainIndex
         +ushort GainValue
+        +float GainRangeVolts
+        +IReadOnlyList~float~ GainRanges$
         +float VoltDivVolts
         +float VoltDivSliderLogValue
         +float GainCorrection
+        +IReadOnlyList~float~ GainCorrections
+        +float AppliedGainCorrection
         +ToggleVisibilityCommand
         +OffsetDragCompletedCommand
         +SetCouplingCommand
@@ -747,6 +767,8 @@ classDiagram
         +ShowGainCorrectionEntryCommand
         +CommitGainCorrectionEntryCommand
         +ResetGainCorrectionCommand
+        +SetGainCorrection(int gainIndex, float factor)
+        +GainIndexOf(float rangeVolts)$ int
         +ClampGainCorrection(float factor)$ float
         +NextVisibleIndex(IReadOnlyList~ChannelViewModel~ channels, int start)$ int?
         -QuantizeVoltDiv(float volts, bool roundUp)$ float
@@ -1035,7 +1057,14 @@ classDiagram
         +double? DutyCyclePercent
     }
     class GainCalibration {
-        +float[] ChannelGainFactors
+        +List~ChannelGainCalibration~ Channels
+    }
+    class ChannelGainCalibration {
+        +List~GainStepCalibration~ Steps
+    }
+    class GainStepCalibration {
+        +float RangeVolts
+        +float Factor
     }
     class ControlPanel {
         <<enumeration>>
@@ -1099,6 +1128,8 @@ classDiagram
     AcquisitionResult ..> DisplaySettings : trigger position
     AcquisitionResult --> AcquisitionDisplayState
     DisplaySettings --> DisplayMode
+    GainCalibration *-- ChannelGainCalibration
+    ChannelGainCalibration *-- GainStepCalibration
 ```
 
 ### 8.7 Drawing, converters and helpers
@@ -1152,6 +1183,7 @@ classDiagram
         +FormatSquareVoltDiv(float squareVolts)$ string
         +FormatSi(double value, string unit)$ string
         +FormatPercent(double percent)$ string
+        +FormatRangeVolts(float volts)$ string
         +FormatFactor(float factor)$ string
         +ParseFactor(string text)$ float?
         +ParseSeconds(string text)$ float?
@@ -1274,6 +1306,7 @@ Changing `ChannelCount` is not enough. Two channels are fixed in the frame layou
 - **Measurements run on the main thread.** At slow time bases the screen holds millions of samples. With the measure menu open, every new capture and every change of Time/Div or H-Pos measures all of them again.
 - **The math trace is computed on the main thread.** While math is on, every new capture computes it over the whole capture buffer, not only the visible part. At 1 s/div these are 4 million samples per capture.
 - **No measurements, cursors or trigger on the math trace.** Their sources are channels only.
-- **One gain correction per channel.** The factor is the same for all ten gain steps. If the error of the analog path depends on the gain step, the correction is exact only at the step it was calibrated at. There is also no offset correction.
+- **No offset correction.** The calibration corrects the gain per channel and input range, but not a zero offset.
+- **Voltages are at the ADC.** Volt/Div, cursors and measurements show the voltage at the converter. They do not scale it to the selected input range.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.
 - **`python_helper/config_test.py` in the firmware repository is outdated.** It expects the old frame magic `0xADCD0003`, so its stream monitor sees no frames. It also offers the 50 Ω modes that the device rejects. `udp_reader.py` is up to date.

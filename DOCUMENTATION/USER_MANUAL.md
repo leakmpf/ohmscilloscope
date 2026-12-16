@@ -176,13 +176,13 @@ Press **Cursor** under the display. It offers two time cursors (X1, X2) and two 
 
 ## 11. Math
 
-Press **Math** under the display. The math trace combines two channels and is drawn in mint green.
+Press **Math** under the display. The math trace combines two channels and is drawn in yellow.
 
 - **Show math trace** switches the trace on or off. It stays on the display after you close the menu.
 - **Badges:** source A on the left, source B on the right. Tap a badge to change its channel. A hidden channel can be a source too, e.g. to show only the difference of two probes.
 - **A + B, A − B, A × B** choose the operation. The formula is shown between the badges.
 - **Scale:** **<** and **>** change the scale in steps of 1-2-5. A sum or difference is in V/div, a product in V²/div.
-- **Position** moves the zero line of the trace. It is marked with `M` on the left. **Center** puts it back in the middle. While the trace is off, the slider is grey with a thin mint outline.
+- **Position** moves the zero line of the trace. It is marked with `M` on the left. **Center** puts it back in the middle. While the trace is off, the slider is grey with a thin yellow outline.
 - Voltages are at the converter input, like Volt/Div. They do not include the gain setting.
 - The math trace is shown in Y-T mode only. Measure, cursors and the trigger work on channels, not on the math trace.
 

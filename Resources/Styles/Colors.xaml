@@ -42,9 +42,9 @@
     <Color x:Key="OscChannelGroupBg">#333333</Color>
     <!-- OscChannel{i}: read by index (AppRes.ChannelColor); 2 and 3 are ready for more channels -->
     <Color x:Key="OscChannel0">#ffaa00</Color>
-    <Color x:Key="OscChannel1">#acd4f5</Color>
+    <Color x:Key="OscChannel1">#96ed85</Color> 
     <Color x:Key="OscChannel2">#e485ed</Color>
-    <Color x:Key="OscChannel3">#96ed85</Color>
+    <Color x:Key="OscChannel3">#acd4f5</Color>
     
     <Color x:Key="OscTrigger">#ff3030</Color>
     <Color x:Key="OscGridLine">#2a1a1a</Color>
@@ -56,11 +56,11 @@
     <Color x:Key="OscXYGridDot">#3a2a3a</Color>
     <Color x:Key="OscXYGridCenter">#5a4a5a</Color>
 
-    <!-- Cursors: violet, apart from the channel, trigger and XY colors -->
+    <!-- Cursors -->
     <Color x:Key="OscCursor">#c77dff</Color>
 
-    <!-- Math trace: mint, apart from the channel, trigger, XY and cursor colors -->
-    <Color x:Key="OscMath">#5ef2d0</Color>
+    <!-- Math trace -->
+    <Color x:Key="OscMath">#dbc70c</Color>
 
     <!-- Ask AI menu: chat bubbles of the user (dark accent) and of the assistant -->
     <Color x:Key="OscAskAiUserBubble">#6e1414</Color>

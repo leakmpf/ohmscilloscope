@@ -166,10 +166,11 @@ Press **Cursor** under the display. It offers two time cursors (X1, X2) and two 
 
 - **X1, X2, Y1, Y2** buttons show or hide each cursor separately. A shown cursor's button is violet.
 - A shown cursor stays on the display after you close the menu or open another one.
+- Each cursor has its button on the left, its value on the right and its slider below.
 - **Sliders** move each cursor across the display. The slider of a hidden cursor is grey with a thin violet outline, like the slider of a hidden channel. It can still be moved.
 - A hidden cursor shows `—`. **ΔX**, **1/ΔX** and **ΔY** need both cursors of the pair.
 - **X1, X2** show the time relative to the trigger position (H-Pos). **ΔX** is the difference, **1/ΔX** the matching frequency.
-- **Y1, Y2** show the voltage of the source channel at that height. **ΔY** is the difference. Tap the channel badge to change the source.
+- **Y1, Y2** show the voltage of a channel at that height. **ΔY** is the difference. Choose the channel with **CH1** or **CH2** in the Voltage (Y) section; the selected one is in its channel color. A hidden channel cannot be chosen.
 - A cursor keeps its place on the screen when you change Time/Div or Volt/Div. Its readout changes instead.
 - Cursors work in Y-T mode only.
 

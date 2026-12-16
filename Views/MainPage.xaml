@@ -49,6 +49,12 @@
                         CommandParameter="{x:Static models:ControlPanel.Cursor}"
                         BackgroundColor="{Binding IsCursorPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
+                <Button Grid.Column="2"
+                        Text="Gain Cal"
+                        Command="{Binding TogglePanelCommand}"
+                        CommandParameter="{x:Static models:ControlPanel.Calibration}"
+                        BackgroundColor="{Binding IsCalibrationPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
+                        Style="{StaticResource OscSoftKey}"/>
             </Grid>
         </Grid>
 
@@ -658,6 +664,114 @@
                                 </Border>
                             </VerticalStackLayout>
                         </VerticalStackLayout>
+                    </VerticalStackLayout>
+
+                    <!-- Calibration menu: hardware-specific gain correction per channel, stored on this device.
+                         Feed a known signal and set the factor until the measurement shows its amplitude. -->
+                    <VerticalStackLayout Spacing="10" IsVisible="{Binding IsCalibrationPanelActive}">
+                        <Label Text="Gain Calibration" Style="{StaticResource OscSectionLabel}"/>
+                        <Label Text="Feed a known signal and set each channel's factor until Measure shows its true amplitude. The samples are multiplied by the factor."
+                               Style="{StaticResource OscHintLabel}"/>
+
+                        <VerticalStackLayout Spacing="10" BindableLayout.ItemsSource="{Binding Channels}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ChannelViewModel">
+                                    <Border Style="{StaticResource OscChannelGroupBorder}">
+                                        <VerticalStackLayout Spacing="8">
+
+                                            <!-- Channel and reset to ×1.000 -->
+                                            <Grid ColumnDefinitions="50,*" ColumnSpacing="8" HeightRequest="50">
+                                                <views:ChannelBadge Channel="{Binding .}"/>
+                                                <Button Grid.Column="1"
+                                                        Text="Reset"
+                                                        Command="{Binding ResetGainCorrectionCommand}"
+                                                        Style="{StaticResource OscToggleButton}">
+                                                    <Button.BackgroundColor>
+                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
+                                                            <Binding Path="IsGainCorrected"/>
+                                                            <Binding Path="Index"/>
+                                                        </MultiBinding>
+                                                    </Button.BackgroundColor>
+                                                    <Button.TextColor>
+                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
+                                                            <Binding Path="IsGainCorrected"/>
+                                                            <Binding Path="Index"/>
+                                                        </MultiBinding>
+                                                    </Button.TextColor>
+                                                </Button>
+                                            </Grid>
+
+                                            <!-- Factor: < > step by 0.001, tap the value to type it -->
+                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                                                <Button Text="&lt;"
+                                                        Command="{Binding DecreaseGainCorrectionCommand}"
+                                                        Style="{StaticResource OscToggleButton}"
+                                                        WidthRequest="44">
+                                                    <Button.BackgroundColor>
+                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
+                                                            <Binding Path="IsDecreaseGainCorrectionActive"/>
+                                                            <Binding Path="Index"/>
+                                                        </MultiBinding>
+                                                    </Button.BackgroundColor>
+                                                    <Button.TextColor>
+                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
+                                                            <Binding Path="IsDecreaseGainCorrectionActive"/>
+                                                            <Binding Path="Index"/>
+                                                        </MultiBinding>
+                                                    </Button.TextColor>
+                                                </Button>
+                                                <Grid Grid.Column="1">
+                                                    <Label Text="{Binding GainCorrectionText}"
+                                                           Style="{StaticResource OscValueLabel}"
+                                                           HorizontalOptions="Center"
+                                                           VerticalOptions="Center"
+                                                           IsVisible="{Binding IsGainCorrectionEntryVisible, Converter={StaticResource InvertedBoolConverter}}">
+                                                        <Label.GestureRecognizers>
+                                                            <TapGestureRecognizer Command="{Binding ShowGainCorrectionEntryCommand}"/>
+                                                        </Label.GestureRecognizers>
+                                                    </Label>
+                                                    <Entry Text="{Binding GainCorrectionEntryText, Mode=TwoWay}"
+                                                           IsVisible="{Binding IsGainCorrectionEntryVisible}"
+                                                           ReturnCommand="{Binding CommitGainCorrectionEntryCommand}"
+                                                           HorizontalOptions="Fill"
+                                                           VerticalOptions="Center"
+                                                           Keyboard="Numeric"
+                                                           TextColor="{StaticResource OscControlText}"
+                                                           BackgroundColor="{StaticResource OscControlBg}">
+                                                        <Entry.Behaviors>
+                                                            <helpers:FocusOnVisibleBehavior/>
+                                                        </Entry.Behaviors>
+                                                    </Entry>
+                                                </Grid>
+                                                <Button Grid.Column="2"
+                                                        Text="&gt;"
+                                                        Command="{Binding IncreaseGainCorrectionCommand}"
+                                                        Style="{StaticResource OscToggleButton}"
+                                                        WidthRequest="44">
+                                                    <Button.BackgroundColor>
+                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
+                                                            <Binding Path="IsIncreaseGainCorrectionActive"/>
+                                                            <Binding Path="Index"/>
+                                                        </MultiBinding>
+                                                    </Button.BackgroundColor>
+                                                    <Button.TextColor>
+                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
+                                                            <Binding Path="IsIncreaseGainCorrectionActive"/>
+                                                            <Binding Path="Index"/>
+                                                        </MultiBinding>
+                                                    </Button.TextColor>
+                                                </Button>
+                                            </Grid>
+
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                        <Label Text="{Binding CalibrationFilePath, StringFormat='Stored in {0}'}"
+                               LineBreakMode="CharacterWrap"
+                               Style="{StaticResource OscHintLabel}"/>
                     </VerticalStackLayout>
 
                 </VerticalStackLayout>

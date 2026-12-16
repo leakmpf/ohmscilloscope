@@ -80,7 +80,7 @@ flowchart TB
         ViewModels["ViewModels<br/>OscilloscopeViewModel, ChannelViewModel,<br/>CursorViewModel, MeasureViewModel"]
     end
     subgraph service["Service layer"]
-        Services["Services<br/>UDP, acquisition engine,<br/>measurements, dialogs"]
+        Services["Services<br/>UDP, acquisition engine,<br/>measurements, calibration, dialogs"]
     end
     Models["Models<br/>plain data"]
     Helpers["Helpers<br/>UnitFormat, DisplayWindow, ErrorLogger, AppRes"]
@@ -101,7 +101,7 @@ flowchart TB
 | Folder | Content | Rule |
 |---|---|---|
 | `Models/` | Enums, records and simple data classes | No UI, no logic |
-| `Services/` | Network, trigger, measurements, dialogs | Knows neither ViewModels nor Views |
+| `Services/` | Network, trigger, measurements, calibration file, dialogs | Knows neither ViewModels nor Views |
 | `ViewModels/` | State and commands | Never colors, never a `Page` |
 | `Views/` | XAML with minimal code-behind | Only wiring |
 | `Converters/` | Turns state into colors | Registered in `App.xaml` |
@@ -123,12 +123,13 @@ sequenceDiagram
 
     P->>M: CreateMauiApp()
     M->>M: ChannelSlider.RegisterOutline()
-    M->>DI: IDialogService and OscilloscopeViewModel (singleton)
+    M->>DI: IDialogService, CalibrationStore and OscilloscopeViewModel (singleton)
     M->>DI: MainPage (transient)
     Note over P,DI: App creates the window with AppShell, which requests MainPage
-    DI->>VM: new OscilloscopeViewModel(dialogService)
+    DI->>VM: new OscilloscopeViewModel(dialogService, calibrationStore)
+    VM->>VM: CalibrationStore.Load(), set GainCorrection of each channel
     VM->>VM: create AcquisitionEngine
-    VM->>UDP: new, subscribe to events, Start()
+    VM->>UDP: new, SetGainCorrection(), subscribe to events, Start()
     DI->>Page: new MainPage(viewModel)
     Page->>Page: create OscilloscopeDrawable(Data, Display)
 ```
@@ -377,7 +378,7 @@ flowchart TD
     end
     subgraph process["Process task"]
         assembler["FrameAssembler<br/>validate, check order"]
-        service["OscilloscopeUdpService<br/>normalize to ±1.0"]
+        service["OscilloscopeUdpService<br/>normalize to ±1.0,<br/>apply gain correction"]
         engine["AcquisitionEngine<br/>trigger and capture"]
         assembler -- "RawFrame" --> service
         service -- "ReceivedFrame" --> engine
@@ -400,7 +401,7 @@ flowchart TD
 |---|---|---|
 | `byte[]` | One datagram | New for every packet |
 | `RawFrame` | ADC codes of both channels | New for every packet |
-| `ReceivedFrame` | Normalized samples | **Reused.** Valid only during the event call |
+| `ReceivedFrame` | Normalized samples, gain correction applied | **Reused.** Valid only during the event call |
 | `AcquisitionResult` | One finished capture | New for every capture, owns its arrays |
 | `ChannelData` | The samples on the display | Lives as long as the ViewModel |
 
@@ -440,10 +441,11 @@ Where each setting goes:
 | Time/Div, trigger channel, trigger level | ✓ | ✓ | |
 | Edge, holdoff | | ✓ | |
 | Gain, coupling | | | ✓ with RECONFIG |
+| Gain correction | | | |
 | Cursor positions | ✓ | | |
 | Cursor and measure source | | | |
 
-The cursor and measure sources only change readouts in the control panel.
+The cursor and measure sources only change readouts in the control panel. The gain correction goes to `OscilloscopeUdpService` and acts on the samples before the engine sees them, see [Gain calibration](#gain-calibration).
 
 ### 5.3 Acquisition mode and border color
 
@@ -519,13 +521,33 @@ Every path point is a native call on Android. With more than two samples per pix
 
 ### Measure and cursor menus
 
-The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure` or `Cursor`. Pressing the key of the open menu returns to `Main`.
+The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure`, `Cursor` or `Calibration`. Pressing the key of the open menu returns to `Main`.
 
 - **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
 - **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the ADC (`sample × ChannelData.ReferenceVolts`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 16 LSB peak-to-peak; frequency needs two rising edges on screen.
 - **`CursorViewModel`** keeps the cursor positions in screen divisions. X readouts are times relative to H-Pos, Y readouts are `(position − channel offset) × Volt/Div` of the source channel. The cursors are drawn only while the cursor menu is open.
 - Both menus work in Y-T mode only. Both sources can only be visible channels (`ChannelSourceViewModel`).
 - `OscilloscopeViewModel.Invalidate()` refreshes both readouts together with each redraw. The measurement runs only while its menu is open, because it runs on the main thread.
+
+### Gain calibration
+
+Component tolerances make each board read its inputs a little too high or too low. The **Gain Cal** soft key opens the `Calibration` menu with one factor per channel (`ChannelViewModel.GainCorrection`, ×0.500 to ×2.000 in steps of 0.001).
+
+- **Where it acts.** `OscilloscopeUdpService.Normalise()` multiplies every sample by the factor of its channel. Trigger, display, cursors and measurements therefore all see the corrected values, and the trigger level stays consistent with the trace. The factor is never sent to the device.
+- **Threading.** `SetGainCorrection()` writes the factor with `Volatile.Write`. The process task reads it once per frame. A new factor applies from the next frame on; a stopped trace is not rescaled.
+- **Storage.** `CalibrationStore` writes `GainCalibration` as indented JSON to `calibration.json` in `FileSystem.AppDataDirectory`:
+
+  ```json
+  {
+    "ChannelGainFactors": [
+      1.025,
+      0.987
+    ]
+  }
+  ```
+
+  The ViewModel reads the file once in its constructor, before it subscribes to the channels, so loading does not write it again. Each change saves the whole file. `SaveAsync()` writes a temporary file and then replaces the old one, and when several saves wait, only the newest state is written. A missing or broken file means ×1.000 for all channels; a broken file is logged. Loaded values are clamped with `ChannelViewModel.ClampGainCorrection()`. Serialization uses the source-generated `CalibrationJsonContext`, so trimming on Android cannot remove what it needs.
+- **One factor per channel.** The factor does not depend on the gain step. See [Known limitations](#10-known-limitations).
 
 ## 7. Threading
 
@@ -574,6 +596,7 @@ classDiagram
     OscilloscopeViewModel *-- ChannelData
     OscilloscopeViewModel *-- DisplaySettings
     OscilloscopeViewModel --> IDialogService
+    OscilloscopeViewModel --> CalibrationStore
     OscilloscopeViewModel --> OscilloscopeUdpService : creates
     OscilloscopeViewModel --> AcquisitionEngine : creates
     OscilloscopeDrawable --> ChannelData : reads
@@ -654,6 +677,7 @@ classDiagram
         +bool IsReconfigDone
         +bool IsDataLive
         +ControlPanel ActivePanel
+        +string CalibrationFilePath
         +CursorViewModel Cursors
         +MeasureViewModel Measurements
         +DisplayMode DisplayMode
@@ -684,6 +708,7 @@ classDiagram
         +ShowHoldoffEntryCommand
         +CommitHoldoffEntryCommand
         -ConnectToOscilloscope()
+        -SaveCalibrationAsync() Task
         -PushEngineSettings()
         -CanShowResult() bool
         -OnResultReady(AcquisitionResult)
@@ -700,6 +725,7 @@ classDiagram
         +ushort GainValue
         +float VoltDivVolts
         +float VoltDivSliderLogValue
+        +float GainCorrection
         +ToggleVisibilityCommand
         +OffsetDragCompletedCommand
         +SetCouplingCommand
@@ -709,6 +735,12 @@ classDiagram
         +DecreaseVoltDivCommand
         +ShowVoltDivEntryCommand
         +CommitVoltDivEntryCommand
+        +IncreaseGainCorrectionCommand
+        +DecreaseGainCorrectionCommand
+        +ShowGainCorrectionEntryCommand
+        +CommitGainCorrectionEntryCommand
+        +ResetGainCorrectionCommand
+        +ClampGainCorrection(float factor)$ float
         +NextVisibleIndex(IReadOnlyList~ChannelViewModel~ channels, int start)$ int?
         -QuantizeVoltDiv(float volts, bool roundUp)$ float
     }
@@ -757,6 +789,7 @@ classDiagram
     OscilloscopeViewModel *-- MeasureViewModel : Measurements
     MeasureViewModel *-- "12" MeasurementReadout
     OscilloscopeViewModel --> IDialogService
+    OscilloscopeViewModel --> CalibrationStore
     OscilloscopeViewModel --> OscilloscopeUdpService
     OscilloscopeViewModel --> AcquisitionEngine
 ```
@@ -778,6 +811,7 @@ classDiagram
         +event StatsUpdated(UdpStreamStats)
         +Start()
         +Stop()
+        +SetGainCorrection(int channelIndex, float factor)
         +SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode ch1, CouplingMode ch2) Task~ConfigStatus~
         +Dispose()
         -HandleFrameReady(RawFrame)
@@ -872,6 +906,11 @@ classDiagram
     }
     class RisingEdgeDetector
     class FallingEdgeDetector
+    class CalibrationStore {
+        +string FilePath
+        +Load() GainCalibration?
+        +SaveAsync(GainCalibration calibration) Task~bool~
+    }
     class IDialogService {
         <<interface>>
         +ShowAlertAsync(string title, string message, string cancel) Task
@@ -887,6 +926,7 @@ classDiagram
     AcquisitionEngine ..> ReceivedFrame : consumes
     AcquisitionEngine ..> AcquisitionResult : creates
     WaveformMeasurement ..> MeasurementResult : creates
+    CalibrationStore ..> GainCalibration : reads, writes
 ```
 
 ### 8.6 Models
@@ -955,11 +995,15 @@ classDiagram
         +double? NegativeWidthSeconds
         +double? DutyCyclePercent
     }
+    class GainCalibration {
+        +float[] ChannelGainFactors
+    }
     class ControlPanel {
         <<enumeration>>
         Main
         Measure
         Cursor
+        Calibration
     }
     class AcquisitionDisplayState {
         <<enumeration>>
@@ -1059,6 +1103,8 @@ classDiagram
         +FormatVoltDiv(float volts)$ string
         +FormatSi(double value, string unit)$ string
         +FormatPercent(double percent)$ string
+        +FormatFactor(float factor)$ string
+        +ParseFactor(string text)$ float?
         +ParseSeconds(string text)$ float?
         +ParseVolts(string text)$ float?
     }
@@ -1178,5 +1224,6 @@ Changing `ChannelCount` is not enough. Two channels are fixed in the frame layou
 - **Short dropout after a quick device restart.** If the device restarts before it has sent 1000 frames, the app treats the new frames as late until they pass the last known `frame_id`. This takes less than a second.
 - **Measurements run on the main thread.** At slow time bases the screen holds millions of samples. With the measure menu open, every new capture and every change of Time/Div or H-Pos measures all of them again.
 - **Receive counters are not shown.** `OscilloscopeUdpService` still publishes them with `StatsUpdated`, but no part of the UI subscribes.
+- **One gain correction per channel.** The factor is the same for all ten gain steps. If the error of the analog path depends on the gain step, the correction is exact only at the step it was calibrated at. There is also no offset correction.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.
 - **`python_helper/config_test.py` in the firmware repository is outdated.** It expects the old frame magic `0xADCD0003`, so its stream monitor sees no frames. It also offers the 50 Ω modes that the device rejects. `udp_reader.py` is up to date.

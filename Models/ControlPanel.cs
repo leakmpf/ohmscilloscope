@@ -2,7 +2,8 @@ namespace ohmscilloscope.Models;
 
 /// <summary>
 /// The menu shown in the control panel below the acquisition buttons. Only one at a time:
-/// the soft keys under the display open Measure or Cursor, pressing the key again returns to Main.
+/// the soft keys under the display open Measure, Cursor or Calibration, pressing the key again
+/// returns to Main.
 /// </summary>
 public enum ControlPanel
 {
@@ -13,5 +14,8 @@ public enum ControlPanel
     Measure,
 
     /// <summary>Two time cursors and two voltage cursors.</summary>
-    Cursor
+    Cursor,
+
+    /// <summary>Hardware-specific gain correction factor per channel.</summary>
+    Calibration
 }

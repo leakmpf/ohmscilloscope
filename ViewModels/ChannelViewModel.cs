@@ -6,7 +6,8 @@ using ohmscilloscope.Models;
 namespace ohmscilloscope.ViewModels;
 
 /// <summary>
-/// One input channel in the control panel: visibility, position, coupling, gain and Volt/Div.
+/// One input channel in the control panel: visibility, position, coupling, gain, Volt/Div
+/// and the gain correction of the calibration menu.
 /// Exposes state only; the view derives the channel's colors from <see cref="Index"/>.
 /// </summary>
 public partial class ChannelViewModel : ObservableObject
@@ -28,6 +29,13 @@ public partial class ChannelViewModel : ObservableObject
     private const int   MaxOffsetField        = 2;
     private const float FieldEdgeToleranceDiv = 0.1f;
     private const float OffsetEpsilonDiv      = 0.01f;   // suppresses sub-pixel jitter
+
+    // Gain correction (see GainCalibration): wide enough for any board tolerance, fine enough
+    // for a calibration against a generator. Exact values can be typed into the entry.
+    public const float  MinGainCorrection      = 0.5f;
+    public const float  MaxGainCorrection      = 2.0f;
+    public const float  GainCorrectionStep     = 0.001f;
+    private const int   GainCorrectionDecimals = 3;
 
     private const int   GainStepCount  = 10;
     private const int   MaxGainIndex   = GainStepCount - 1;
@@ -58,6 +66,21 @@ public partial class ChannelViewModel : ObservableObject
 
     [ObservableProperty]
     private string voltDivEntryText = "";
+
+    // Hardware-specific correction; the samples of this channel are multiplied by it.
+    // Set only through ClampGainCorrection, so it stays on the 0.001 grid.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GainCorrectionText))]
+    [NotifyPropertyChangedFor(nameof(IsGainCorrected))]
+    [NotifyPropertyChangedFor(nameof(IsIncreaseGainCorrectionActive))]
+    [NotifyPropertyChangedFor(nameof(IsDecreaseGainCorrectionActive))]
+    private float gainCorrection = 1f;
+
+    [ObservableProperty]
+    private bool isGainCorrectionEntryVisible;
+
+    [ObservableProperty]
+    private string gainCorrectionEntryText = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAcActive))]
@@ -130,14 +153,21 @@ public partial class ChannelViewModel : ObservableObject
 
     public string VoltDivText => UnitFormat.FormatVoltDiv(_voltDivVolts);
 
+    public string GainCorrectionText => UnitFormat.FormatFactor(GainCorrection);
+
+    /// <summary>True when a correction other than ×1.000 is applied.</summary>
+    public bool IsGainCorrected => GainCorrection != 1f;
+
     // Active controls are drawn in the channel color. They are collapsed while the channel is
     // hidden, so they need no hidden state of their own.
-    public bool IsIncreaseGainActive    => GainIndex < MaxGainIndex;
-    public bool IsDecreaseGainActive    => GainIndex > 0;
-    public bool IsIncreaseVoltDivActive => _voltDivVolts < MaxVoltDiv - VoltDivEpsilon;
-    public bool IsDecreaseVoltDivActive => _voltDivVolts > MinVoltDiv + VoltDivEpsilon;
-    public bool IsAcActive              => Coupling == CouplingMode.AC;
-    public bool IsDcActive              => Coupling == CouplingMode.DC;
+    public bool IsIncreaseGainActive           => GainIndex < MaxGainIndex;
+    public bool IsDecreaseGainActive           => GainIndex > 0;
+    public bool IsIncreaseVoltDivActive        => _voltDivVolts < MaxVoltDiv - VoltDivEpsilon;
+    public bool IsDecreaseVoltDivActive        => _voltDivVolts > MinVoltDiv + VoltDivEpsilon;
+    public bool IsIncreaseGainCorrectionActive => GainCorrection < MaxGainCorrection;
+    public bool IsDecreaseGainCorrectionActive => GainCorrection > MinGainCorrection;
+    public bool IsAcActive                     => Coupling == CouplingMode.AC;
+    public bool IsDcActive                     => Coupling == CouplingMode.DC;
 
     public ChannelViewModel(int index)
     {
@@ -227,9 +257,56 @@ public partial class ChannelViewModel : ObservableObject
         IsVoltDivEntryVisible = false;
     }
 
+    [RelayCommand]
+    private void IncreaseGainCorrection()
+    {
+        IsGainCorrectionEntryVisible = false;
+        GainCorrection = ClampGainCorrection(GainCorrection + GainCorrectionStep);
+    }
+
+    [RelayCommand]
+    private void DecreaseGainCorrection()
+    {
+        IsGainCorrectionEntryVisible = false;
+        GainCorrection = ClampGainCorrection(GainCorrection - GainCorrectionStep);
+    }
+
+    [RelayCommand]
+    private void ShowGainCorrectionEntry()
+    {
+        // Seed entry without the "×" so it's ready to edit.
+        GainCorrectionEntryText      = GainCorrectionText.TrimStart('×');
+        IsGainCorrectionEntryVisible = true;
+    }
+
+    [RelayCommand]
+    private void CommitGainCorrectionEntry()
+    {
+        float? factor = UnitFormat.ParseFactor(GainCorrectionEntryText);
+        if (factor.HasValue)
+            GainCorrection = ClampGainCorrection(factor.Value);
+        IsGainCorrectionEntryVisible = false;
+    }
+
+    [RelayCommand]
+    private void ResetGainCorrection()
+    {
+        IsGainCorrectionEntryVisible = false;
+        GainCorrection = 1f;
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Clamps a gain correction to its range and rounds it to three decimals, so repeated
+    /// steps do not add up float errors. Non-finite values (e.g. from a broken file) become 1.
+    /// </summary>
+    public static float ClampGainCorrection(float factor) =>
+        float.IsFinite(factor)
+            ? Math.Clamp(MathF.Round(factor, GainCorrectionDecimals), MinGainCorrection, MaxGainCorrection)
+            : 1f;
 
     /// <summary>
     /// The first visible channel after <paramref name="start"/>, wrapping around and ending

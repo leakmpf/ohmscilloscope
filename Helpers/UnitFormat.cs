@@ -97,6 +97,19 @@ public static class UnitFormat
             : $"{volts.ToString("0.0", Invariant)}V/div";
     }
 
+    /// <summary>Gain correction factor with three decimals, e.g. "×1.000", "×0.985".</summary>
+    public static string FormatFactor(float factor) => $"×{factor.ToString("0.000", Invariant)}";
+
+    /// <summary>
+    /// Parses a typed factor like "1.05", "0,985", "×1.02" or "x1.02".
+    /// Returns null on parse failure; the caller clamps.
+    /// </summary>
+    public static float? ParseFactor(string? text)
+    {
+        string normalized = Normalize(text).TrimStart('×', 'x', '*');
+        return TryParseNumber(normalized, out float value) ? value : null;
+    }
+
     /// <summary>
     /// Parses a typed time like "100ms", "0,5 s", "500us", "250µs/div" or "2".
     /// Plain numbers are seconds. Returns null on parse failure; the caller clamps.

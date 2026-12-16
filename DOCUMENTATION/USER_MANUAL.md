@@ -14,8 +14,9 @@ OhmScilloscope shows the signals of the ohmscilloscope hardware, a two-channel o
 8. [Channels](#8-channels)
 9. [Measure](#9-measure)
 10. [Cursor](#10-cursor)
-11. [Typical measurements](#11-typical-measurements)
-12. [Troubleshooting](#12-troubleshooting)
+11. [Gain calibration](#11-gain-calibration)
+12. [Typical measurements](#12-typical-measurements)
+13. [Troubleshooting](#13-troubleshooting)
 
 ## 1. Quick start
 
@@ -51,7 +52,7 @@ In X-Y mode the border is grey, or red without data.
 
 ### Soft keys
 
-The keys under the display open a menu in the control panel: **Measure** and **Cursor**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
+The keys under the display open a menu in the control panel: **Measure**, **Cursor** and **Gain Cal**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
 
 ## 3. Acquisition: RUN, SINGLE, STOP
 
@@ -167,7 +168,27 @@ Press **Cursor** under the display. Two time cursors (X1, X2) and two voltage cu
 - A cursor keeps its place on the screen when you change Time/Div or Volt/Div. Its readout changes instead.
 - Cursors work in Y-T mode only.
 
-## 11. Typical measurements
+## 11. Gain calibration
+
+Component tolerances make every device read its inputs a little too high or too low. Press **Gain Cal** under the display to correct this once per device. Each channel has a factor. The app multiplies every received sample of the channel by it, so the display, the trigger, the cursors and the measurements all use the corrected values.
+
+- **< and >** change the factor by 0.001. Tap the value to type it, e.g. `1.025` or `0,98`.
+- **Reset** sets the factor back to ×1.000. The button is in the channel color while a correction is set.
+- The factor ranges from ×0.500 to ×2.000.
+- The factors are stored on this computer or tablet in `calibration.json`. The menu shows the full path. The app reads the file at every start.
+- A new factor applies to samples received from then on. A stopped picture does not change.
+- The factor is the same for every gain setting. Calibrate at the gain you use most.
+
+### Calibrate a channel
+
+1. Connect a generator with a known amplitude, e.g. a 1 kHz sine with 2 Vpp, to the channel.
+2. Press **RECONFIG** and switch to **RUN**. Adjust Time/Div so that several periods are visible.
+3. Press **Measure** and read **Vpp** of the channel.
+4. Calculate the factor: known amplitude divided by measured amplitude, e.g. 2.00 V / 1.95 V = 1.026.
+5. Press **Gain Cal** and type the factor for the channel.
+6. Check **Vpp** in the Measure menu again.
+
+## 12. Typical measurements
 
 ### Watch a repeating signal
 
@@ -190,7 +211,7 @@ Press **Cursor** under the display. Two time cursors (X1, X2) and two voltage cu
 3. Switch to **X-Y** and choose the X and Y channels.
 4. Adjust Volt/Div and position of both channels.
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 | Problem | Solution |
 |---|---|
@@ -204,4 +225,6 @@ Press **Cursor** under the display. Two time cursors (X1, X2) and two voltage cu
 | Picture jumps although the border is green | The signal has several matching edges per period. Use **Holdoff**. |
 | Flat line, or no line | Check that the channel is visible. Reduce Volt/Div and check the zero line marker. |
 | Gain or coupling changes nothing | Press **RECONFIG**. |
+| Amplitudes are a few percent off | Calibrate the channel, see [Gain calibration](#11-gain-calibration). |
+| Calibration is lost after a restart | The app could not write `calibration.json`. It shows a message in that case. Check the free space of the device. |
 | A curve appears without a connected probe | The firmware was built with its signal simulator. See the [Developer Guide](DEVELOPER_GUIDE.md#test-without-the-analog-board). |

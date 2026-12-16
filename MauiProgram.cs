@@ -21,6 +21,7 @@ public static class MauiProgram
         ChannelSlider.RegisterOutline();
 
         builder.Services.AddSingleton<IDialogService, DialogService>();
+        builder.Services.AddSingleton<CalibrationStore>();
         builder.Services.AddSingleton<OscilloscopeViewModel>();
         builder.Services.AddTransient<MainPage>();
 

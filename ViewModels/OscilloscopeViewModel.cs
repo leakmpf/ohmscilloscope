@@ -50,6 +50,8 @@ public partial class OscilloscopeViewModel : ObservableObject
     private static readonly ITriggerDetector FallingDetector = new FallingEdgeDetector();
 
     private readonly IDialogService _dialogService;
+    private readonly CalibrationStore _calibrationStore;
+    private bool _calibrationSaveFailed;   // the alert is shown once, not on every tap
 
     private OscilloscopeUdpService? _udpService;
     private AcquisitionEngine? _acquisitionEngine;
@@ -82,6 +84,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsMainPanelActive))]
     [NotifyPropertyChangedFor(nameof(IsMeasurePanelActive))]
     [NotifyPropertyChangedFor(nameof(IsCursorPanelActive))]
+    [NotifyPropertyChangedFor(nameof(IsCalibrationPanelActive))]
     private ControlPanel activePanel = ControlPanel.Main;
 
     [ObservableProperty]
@@ -155,9 +158,13 @@ public partial class OscilloscopeViewModel : ObservableObject
     public MeasureViewModel Measurements { get; }
 
     // One menu at a time: drives the visibility of the menus and the soft key colors.
-    public bool IsMainPanelActive    => ActivePanel == ControlPanel.Main;
-    public bool IsMeasurePanelActive => ActivePanel == ControlPanel.Measure;
-    public bool IsCursorPanelActive  => ActivePanel == ControlPanel.Cursor;
+    public bool IsMainPanelActive        => ActivePanel == ControlPanel.Main;
+    public bool IsMeasurePanelActive     => ActivePanel == ControlPanel.Measure;
+    public bool IsCursorPanelActive      => ActivePanel == ControlPanel.Cursor;
+    public bool IsCalibrationPanelActive => ActivePanel == ControlPanel.Calibration;
+
+    /// <summary>Where the gain calibration is stored, shown in the calibration menu.</summary>
+    public string CalibrationFilePath => _calibrationStore.FilePath;
 
     public string AcquisitionModeText => AcquisitionMode switch
     {
@@ -198,13 +205,22 @@ public partial class OscilloscopeViewModel : ObservableObject
     public bool CanIncreaseHoldoff => HoldoffSeconds < MaxHoldoffSeconds - StepEpsilon;
     public bool CanDecreaseHoldoff => HoldoffSeconds > 0f;
 
-    public OscilloscopeViewModel(IDialogService dialogService)
+    public OscilloscopeViewModel(IDialogService dialogService, CalibrationStore calibrationStore)
     {
-        _dialogService = dialogService;
+        _dialogService    = dialogService;
+        _calibrationStore = calibrationStore;
+
+        // Before the channels are wired up, so loading does not save the file again.
+        float[] gainFactors = calibrationStore.Load()?.ChannelGainFactors ?? [];
 
         for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
         {
-            var channel = new ChannelViewModel(channelIndex);
+            var channel = new ChannelViewModel(channelIndex)
+            {
+                GainCorrection = channelIndex < gainFactors.Length
+                    ? ChannelViewModel.ClampGainCorrection(gainFactors[channelIndex])
+                    : 1f,
+            };
             channel.PropertyChanged += OnChannelPropertyChanged;
             Channels.Add(channel);
 
@@ -325,6 +341,11 @@ public partial class OscilloscopeViewModel : ObservableObject
             case nameof(ChannelViewModel.VoltDivVolts):
                 Display.ChannelVoltScale[channel.Index] = channel.VoltDivVolts;
                 break;
+            case nameof(ChannelViewModel.GainCorrection):
+                // Applies to samples received from now on; the trace on screen stays as it is.
+                _udpService?.SetGainCorrection(channel.Index, channel.GainCorrection);
+                _ = SaveCalibrationAsync();
+                return;
             default:
                 return;   // nothing the display shows
         }
@@ -519,6 +540,8 @@ public partial class OscilloscopeViewModel : ObservableObject
         engine.ResultReady += OnResultReady;
 
         var udpService = new OscilloscopeUdpService();
+        foreach (var channel in Channels)
+            udpService.SetGainCorrection(channel.Index, channel.GainCorrection);
 
         // Raised on the UDP process task: the engine never runs on the main thread.
         udpService.FrameReceived += frame =>
@@ -565,6 +588,23 @@ public partial class OscilloscopeViewModel : ObservableObject
     // -------------------------------------------------------------------------
     // Data loading
     // -------------------------------------------------------------------------
+
+    /// <summary>Writes the gain correction of all channels; tells the user once if that fails.</summary>
+    private async Task SaveCalibrationAsync()
+    {
+        var calibration = new GainCalibration
+        {
+            ChannelGainFactors = [.. Channels.Select(channel => channel.GainCorrection)],
+        };
+
+        if (await _calibrationStore.SaveAsync(calibration) || _calibrationSaveFailed)
+            return;
+
+        _calibrationSaveFailed = true;
+        await _dialogService.ShowAlertAsync(
+            "Calibration not saved",
+            "The gain correction applies now, but could not be stored and is lost when the app closes.");
+    }
 
     private AcquisitionSettings CurrentEngineSettings() => new(
         TimeDivSeconds,

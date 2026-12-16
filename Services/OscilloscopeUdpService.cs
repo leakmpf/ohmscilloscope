@@ -58,6 +58,10 @@ public class OscilloscopeUdpService : IDisposable
     // Reused for every frame; only touched on the process task.
     private readonly ReceivedFrame _frame = new() { Rate = SampleRateHz, Samples = [new float[512], new float[512]] };
 
+    // Gain correction per channel (see GainCalibration). Written by the main thread,
+    // read once per frame on the process task.
+    private readonly float[] _gainCorrection = [1f, 1f];
+
     private UdpReceiver? _udpReceiver;
     private FrameAssembler? _frameAssembler;
     private CancellationTokenSource? _cancellationTokenSource;
@@ -120,6 +124,14 @@ public class OscilloscopeUdpService : IDisposable
         var token = _cancellationTokenSource.Token;
         _ = Task.Run(() => MonitorDataLiveStatus(token));
     }
+
+    /// <summary>
+    /// Sets the gain correction factor of one channel. Any thread; applies from the next frame on.
+    /// The factor is applied while normalising, so trigger, display and measurements all see
+    /// the corrected samples.
+    /// </summary>
+    public void SetGainCorrection(int channelIndex, float factor) =>
+        Volatile.Write(ref _gainCorrection[channelIndex], factor);
 
     /// <summary>
     /// Stops listening for UDP packets.
@@ -226,8 +238,8 @@ public class OscilloscopeUdpService : IDisposable
         if (_frame.Samples[0].Length < n)
             _frame.Samples = [new float[n], new float[n]];
 
-        Normalise(frame.Channel0, _frame.Samples[0]);
-        Normalise(frame.Channel1, _frame.Samples[1]);
+        Normalise(frame.Channel0, _frame.Samples[0], Volatile.Read(ref _gainCorrection[0]));
+        Normalise(frame.Channel1, _frame.Samples[1], Volatile.Read(ref _gainCorrection[1]));
         _frame.Count         = n;
         _frame.Discontinuity = frame.Discontinuity;
 
@@ -246,10 +258,12 @@ public class OscilloscopeUdpService : IDisposable
         }
     }
 
-    private static void Normalise(short[] codes, float[] target)
+    /// <summary>Converts ADC codes to ±1.0 = ±VRef and applies the channel's gain correction.</summary>
+    private static void Normalise(short[] codes, float[] target, float gainCorrection)
     {
+        float scale = gainCorrection / AdcHalfRange;
         for (int i = 0; i < codes.Length; i++)
-            target[i] = (codes[i] - AdcMidCode) / AdcHalfRange;
+            target[i] = (codes[i] - AdcMidCode) * scale;
     }
 
     // -------------------------------------------------------------------------

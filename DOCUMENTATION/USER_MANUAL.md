@@ -12,8 +12,10 @@ OhmScilloscope shows the signals of the ohmscilloscope hardware, a two-channel o
 6. [Time/Div](#6-timediv)
 7. [Trigger](#7-trigger)
 8. [Channels](#8-channels)
-9. [Typical measurements](#9-typical-measurements)
-10. [Troubleshooting](#10-troubleshooting)
+9. [Measure](#9-measure)
+10. [Cursor](#10-cursor)
+11. [Typical measurements](#11-typical-measurements)
+12. [Troubleshooting](#12-troubleshooting)
 
 ## 1. Quick start
 
@@ -28,7 +30,7 @@ The network has no internet access. If the system asks whether to stay connected
 
 ## 2. The screen
 
-The display is on the left, the control panel on the right. The grid has 10 × 10 divisions.
+The display is on the left, the control panel on the right, the soft keys below the display. The grid has 10 × 10 divisions.
 
 ### Border color
 
@@ -47,20 +49,9 @@ In X-Y mode the border is grey, or red without data.
 - **Triangle at the top:** the horizontal trigger position.
 - **Numbered triangles on the left:** the zero line of each visible channel. If a zero line is outside the display, an arrow at the edge points to it.
 
-### Receive counters
+### Soft keys
 
-The line below the display is updated once per second.
-
-| Counter | Meaning |
-|---|---|
-| `pkt/s` | Valid packets in the last second. About 1100 is normal. |
-| `lost` | Packets that never arrived. A rising value means a weak WiFi connection. |
-| `too slow` | Packets dropped because the app could not keep up. |
-| `late` | Late or duplicate packets. |
-| `invalid` | Packets in an unknown format, for example from a different firmware version. |
-| `socket errors` | Errors reported by the operating system. |
-
-All counters except `pkt/s` count from the start of the app.
+The keys under the display open a menu in the control panel: **Measure** and **Cursor**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
 
 ## 3. Acquisition: RUN, SINGLE, STOP
 
@@ -144,7 +135,39 @@ Sets the vertical scale from 10 mV to 2 V per division.
 
 Volt/Div refers to the voltage at the analog-to-digital converter. It does not take the gain setting into account.
 
-## 9. Typical measurements
+## 9. Measure
+
+Press **Measure** under the display. The control panel shows automatic measurements of one channel.
+
+- **Source:** tap the channel badge to switch to the next visible channel.
+- The values refer to the **visible part of the trace**. For frequency and period, at least two periods must be on screen.
+- Voltages refer to the converter input, like Volt/Div. They do not include the gain setting.
+- `—` means that the value cannot be measured, for example a frequency of a flat line.
+- Measurements work in Y-T mode only.
+
+| Measurement | Meaning |
+|---|---|
+| Vpp | Difference between maximum and minimum |
+| Max, Min | Highest and lowest value |
+| Mean | Average value |
+| RMS | Root mean square, including the constant part |
+| Frequency, Period | Repetition of the signal, from the rising edges |
+| Rise time, Fall time | Time from 10 % to 90 % of the range and back, averaged over all edges |
+| +Width, −Width | Time above and below the middle level |
+| Duty cycle | +Width divided by the period |
+
+## 10. Cursor
+
+Press **Cursor** under the display. Two time cursors (X1, X2) and two voltage cursors (Y1, Y2) appear as dashed violet lines. They are shown only while this menu is open.
+
+- **X** and **Y** switch the time and the voltage cursors on or off.
+- **Sliders** move each cursor across the display.
+- **X1, X2** show the time relative to the trigger position (H-Pos). **ΔX** is the difference, **1/ΔX** the matching frequency.
+- **Y1, Y2** show the voltage of the source channel at that height. **ΔY** is the difference. Tap the channel badge to change the source.
+- A cursor keeps its place on the screen when you change Time/Div or Volt/Div. Its readout changes instead.
+- Cursors work in Y-T mode only.
+
+## 11. Typical measurements
 
 ### Watch a repeating signal
 
@@ -167,14 +190,14 @@ Volt/Div refers to the voltage at the analog-to-digital converter. It does not t
 3. Switch to **X-Y** and choose the X and Y channels.
 4. Adjust Volt/Div and position of both channels.
 
-## 10. Troubleshooting
+## 12. Troubleshooting
 
 | Problem | Solution |
 |---|---|
 | Border stays red | Check that the computer or tablet is connected to the `ohmscilloscope` network and that no other client is. On Windows, allow the app through the firewall. Only one program at a time can receive the data (UDP port 12345), so close other copies of the app and restart it. |
-| `invalid` keeps rising | App and firmware versions do not match. |
-| `lost` keeps rising | Move closer to the device or away from other WiFi networks. |
-| `too slow` keeps rising | Close other programs. |
+| Border stays red although the device is connected | App and firmware versions may not match. |
+| Pictures arrive irregularly | Move closer to the device or away from other WiFi networks, and close other programs. |
+| Measurements show `—` | Show at least two periods for frequency and period. Check that the source channel is visible and the display is in Y-T mode. |
 | Mode button only shows a message | Press **RECONFIG** first. |
 | Border is orange | Move the trigger level into the signal. Check trigger channel and edge. |
 | No new picture in RUN | Slow time bases need up to 10 seconds. Otherwise reduce the holdoff. |

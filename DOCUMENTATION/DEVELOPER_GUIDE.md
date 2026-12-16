@@ -77,13 +77,13 @@ flowchart TB
         Drawing["Drawing<br/>OscilloscopeDrawable, TraceDecimator"]
     end
     subgraph vm["ViewModel layer"]
-        ViewModels["ViewModels<br/>OscilloscopeViewModel, ChannelViewModel"]
+        ViewModels["ViewModels<br/>OscilloscopeViewModel, ChannelViewModel,<br/>CursorViewModel, MeasureViewModel"]
     end
     subgraph service["Service layer"]
-        Services["Services<br/>UDP, acquisition engine, dialogs"]
+        Services["Services<br/>UDP, acquisition engine,<br/>measurements, dialogs"]
     end
     Models["Models<br/>plain data"]
-    Helpers["Helpers<br/>UnitFormat, ErrorLogger, AppRes"]
+    Helpers["Helpers<br/>UnitFormat, DisplayWindow, ErrorLogger, AppRes"]
 
     Views -- "bindings, commands" --> ViewModels
     Views --> Converters
@@ -101,12 +101,12 @@ flowchart TB
 | Folder | Content | Rule |
 |---|---|---|
 | `Models/` | Enums, records and simple data classes | No UI, no logic |
-| `Services/` | Network, trigger, dialogs | Knows neither ViewModels nor Views |
+| `Services/` | Network, trigger, measurements, dialogs | Knows neither ViewModels nor Views |
 | `ViewModels/` | State and commands | Never colors, never a `Page` |
 | `Views/` | XAML with minimal code-behind | Only wiring |
 | `Converters/` | Turns state into colors | Registered in `App.xaml` |
 | `Drawing/` | Renders the display | Reads `ChannelData` and `DisplaySettings`, owns no state |
-| `Helpers/` | Formatting, logging, resources | `AppRes` only for the view layer |
+| `Helpers/` | Formatting, visible window, logging, resources | `AppRes` only for the view layer |
 | `Platforms/` | Platform entry points and platform code | Shared code uses `partial` methods or small `#if` blocks |
 | `Resources/` | Colors, styles, fonts, icons | All colors are in `Styles/Colors.xaml` |
 
@@ -440,6 +440,10 @@ Where each setting goes:
 | Time/Div, trigger channel, trigger level | ✓ | ✓ | |
 | Edge, holdoff | | ✓ | |
 | Gain, coupling | | | ✓ with RECONFIG |
+| Cursor positions | ✓ | | |
+| Cursor and measure source | | | |
+
+The cursor and measure sources only change readouts in the control panel.
 
 ### 5.3 Acquisition mode and border color
 
@@ -513,13 +517,23 @@ flowchart LR
 
 Every path point is a native call on Android. With more than two samples per pixel column, `TraceDecimator` therefore keeps only the minimum and maximum of each column, so that short peaks stay visible. The X-Y trace is limited to 8000 points.
 
+### Measure and cursor menus
+
+The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure` or `Cursor`. Pressing the key of the open menu returns to `Main`.
+
+- **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
+- **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the ADC (`sample × ChannelData.ReferenceVolts`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 16 LSB peak-to-peak; frequency needs two rising edges on screen.
+- **`CursorViewModel`** keeps the cursor positions in screen divisions. X readouts are times relative to H-Pos, Y readouts are `(position − channel offset) × Volt/Div` of the source channel. The cursors are drawn only while the cursor menu is open.
+- Both menus work in Y-T mode only. Both sources can only be visible channels (`ChannelSourceViewModel`).
+- `OscilloscopeViewModel.Invalidate()` refreshes both readouts together with each redraw. The measurement runs only while its menu is open, because it runs on the main thread.
+
 ## 7. Threading
 
 | Thread | Runs | Rules |
 |---|---|---|
 | Receive task | `UdpReceiver.ReceiveLoop` | Only receives and queues. Never waits for processing. |
 | Process task | `ProcessPacket`, `FrameReceived`, `FeedSamples`, `ResultReady` | No UI access. An escaping exception would end the stream. |
-| Monitor task | `MonitorDataLiveStatus` | Checks for live data every 100 ms, publishes statistics every second |
+| Monitor task | `MonitorDataLiveStatus` | Checks for live data every 100 ms, publishes statistics every second (`StatsUpdated`, not shown in the UI) |
 | Main thread | ViewModels, views, drawing | Never runs the engine |
 
 ```mermaid
@@ -555,6 +569,8 @@ classDiagram
     MainPage *-- ChannelBadge
     MainPage *-- ChannelSlider
     OscilloscopeViewModel *-- "2" ChannelViewModel
+    OscilloscopeViewModel *-- CursorViewModel
+    OscilloscopeViewModel *-- MeasureViewModel
     OscilloscopeViewModel *-- ChannelData
     OscilloscopeViewModel *-- DisplaySettings
     OscilloscopeViewModel --> IDialogService
@@ -566,6 +582,7 @@ classDiagram
     OscilloscopeUdpService *-- FrameAssembler
     AcquisitionEngine --> ITriggerDetector
     AcquisitionEngine ..> AcquisitionResult : raises
+    MeasureViewModel ..> WaveformMeasurement : uses
 ```
 
 ### 8.2 App and views
@@ -636,7 +653,9 @@ classDiagram
         +AcquisitionDisplayState AcquisitionDisplayState
         +bool IsReconfigDone
         +bool IsDataLive
-        +string DiagnosticsText
+        +ControlPanel ActivePanel
+        +CursorViewModel Cursors
+        +MeasureViewModel Measurements
         +DisplayMode DisplayMode
         +int XChannelIndex
         +int YChannelIndex
@@ -650,6 +669,7 @@ classDiagram
         +event DisplayInvalidated
         +CycleAcquisitionModeCommand
         +ReconfigCommand
+        +TogglePanelCommand
         +SetDisplayModeCommand
         +CycleXChannelCommand
         +CycleYChannelCommand
@@ -689,17 +709,59 @@ classDiagram
         +DecreaseVoltDivCommand
         +ShowVoltDivEntryCommand
         +CommitVoltDivEntryCommand
+        +NextVisibleIndex(IReadOnlyList~ChannelViewModel~ channels, int start)$ int?
         -QuantizeVoltDiv(float volts, bool roundUp)$ float
+    }
+    class ChannelSourceViewModel {
+        <<abstract>>
+        +int ChannelIndex
+        +ChannelViewModel SelectedChannel
+        +CycleChannelCommand
+        +EnsureVisibleChannel()
+        #OnSourceChanged()*
+    }
+    class CursorViewModel {
+        +double XMinimumDiv$
+        +double XMaximumDiv$
+        +double YMinimumDiv$
+        +double YMaximumDiv$
+        +bool IsActive
+        +bool IsXEnabled
+        +bool IsYEnabled
+        +float X1Div
+        +float X2Div
+        +float Y1Div
+        +float Y2Div
+        +ToggleXCommand
+        +ToggleYCommand
+        +Refresh()
+    }
+    class MeasureViewModel {
+        +bool IsActive
+        +MeasurementReadout[] VoltageReadouts
+        +MeasurementReadout[] TimeReadouts
+        +Refresh()
+    }
+    class MeasurementReadout {
+        +string Name
+        +string ValueText
     }
     ObservableObject <|-- OscilloscopeViewModel
     ObservableObject <|-- ChannelViewModel
+    ObservableObject <|-- ChannelSourceViewModel
+    ObservableObject <|-- MeasurementReadout
+    ChannelSourceViewModel <|-- CursorViewModel
+    ChannelSourceViewModel <|-- MeasureViewModel
     OscilloscopeViewModel *-- "2" ChannelViewModel : Channels
+    OscilloscopeViewModel *-- CursorViewModel : Cursors
+    OscilloscopeViewModel *-- MeasureViewModel : Measurements
+    MeasureViewModel *-- "12" MeasurementReadout
     OscilloscopeViewModel --> IDialogService
     OscilloscopeViewModel --> OscilloscopeUdpService
     OscilloscopeViewModel --> AcquisitionEngine
 ```
 
-Not shown: properties that only derive a text or flag for the view, such as `TimeDivText`, `IsYTMode` or `CanIncreaseHoldoff`, and the state of the tap-to-edit fields.
+Not shown: properties that only derive a text or flag for the view, such as `TimeDivText`, `IsYTMode`, `IsCursorPanelActive` or `CanIncreaseHoldoff`, the readout texts of `CursorViewModel` and the state of the tap-to-edit fields.
 
 ### 8.4 Services: receiving and configuration
 
@@ -786,6 +848,10 @@ classDiagram
         -FeedPostCapture(...) int
         -TrackTriggerEvents(...)
     }
+    class WaveformMeasurement {
+        <<static>>
+        +Measure(ReadOnlySpan~float~ samples, int sampleRateHz)$ MeasurementResult?
+    }
     class AcquisitionPhase {
         <<enumeration>>
         PreFilling
@@ -820,6 +886,7 @@ classDiagram
     AcquisitionEngine --> ITriggerDetector : uses
     AcquisitionEngine ..> ReceivedFrame : consumes
     AcquisitionEngine ..> AcquisitionResult : creates
+    WaveformMeasurement ..> MeasurementResult : creates
 ```
 
 ### 8.6 Models
@@ -846,11 +913,13 @@ classDiagram
         +float TriggerSubSampleOffset
     }
     class ChannelData {
+        +float ReferenceVolts$
         +int ChannelCount
         +int RateHz
         +this[int channel] float[]
     }
     class DisplaySettings {
+        +int GridDivisions$
         +DisplayMode Mode
         +int XChannel
         +int YChannel
@@ -864,6 +933,33 @@ classDiagram
         +bool[] ChannelVisible
         +float[] ChannelOffset
         +float[] ChannelVoltScale
+        +bool ShowCursorX
+        +bool ShowCursorY
+        +float CursorX1Div
+        +float CursorX2Div
+        +float CursorY1Div
+        +float CursorY2Div
+    }
+    class MeasurementResult {
+        <<record>>
+        +double MaximumVolts
+        +double MinimumVolts
+        +double PeakToPeakVolts
+        +double MeanVolts
+        +double RmsVolts
+        +double? FrequencyHz
+        +double? PeriodSeconds
+        +double? RiseTimeSeconds
+        +double? FallTimeSeconds
+        +double? PositiveWidthSeconds
+        +double? NegativeWidthSeconds
+        +double? DutyCyclePercent
+    }
+    class ControlPanel {
+        <<enumeration>>
+        Main
+        Measure
+        Cursor
     }
     class AcquisitionDisplayState {
         <<enumeration>>
@@ -926,9 +1022,14 @@ classDiagram
         -DrawChannel(...)
         -DrawTriggerLine(...)
         -DrawTriggerPositionMarker(...)
+        -DrawCursors(...)
         -DrawZeroMarkers(...)
         -DrawXYGrid(...)
         -DrawXYTrace(...)
+    }
+    class DisplayWindow {
+        <<static>>
+        +Visible(int sampleCount, int sampleRateHz, DisplaySettings display)$ (int, int)
     }
     class TraceDecimator {
         <<static>>
@@ -956,6 +1057,8 @@ classDiagram
         +FormatTimeDiv(float seconds)$ string
         +FormatHoldoff(float seconds)$ string
         +FormatVoltDiv(float volts)$ string
+        +FormatSi(double value, string unit)$ string
+        +FormatPercent(double percent)$ string
         +ParseSeconds(string text)$ float?
         +ParseVolts(string text)$ float?
     }
@@ -965,6 +1068,7 @@ classDiagram
     }
     IDrawable <|.. OscilloscopeDrawable
     OscilloscopeDrawable ..> TraceDecimator
+    OscilloscopeDrawable ..> DisplayWindow
     OscilloscopeDrawable ..> AppRes
     IValueConverter <|.. BoolToColorConverter
     IValueConverter <|.. InvertedBoolConverter
@@ -978,7 +1082,7 @@ classDiagram
     DisplayBorderColorConverter ..> ConverterColor
 ```
 
-`UnitFormat` is used by both ViewModels, `ErrorLogger` by the services and the main ViewModel.
+`UnitFormat` is used by the ViewModels, `DisplayWindow` by the drawable and `MeasureViewModel`, `ErrorLogger` by the services and the main ViewModel.
 
 ### 8.8 Platform entry points
 
@@ -1072,5 +1176,7 @@ Changing `ChannelCount` is not enough. Two channels are fixed in the frame layou
 - **Sample rate mismatch is not detected.** The frame does not contain the rate. The firmware branch `dev_500ksps` samples at 500 kSPS with the same frame magic. The app would accept its frames and show all times 25 % too long, until `SampleRateHz` is changed to match.
 - **Some losses inside the device are invisible.** If the device drops a DMA block because its queue or ring buffer is full, it only counts this (`dma_queue_drops`, `ring_overflow_count`). The stream then contains a gap without a discontinuity flag.
 - **Short dropout after a quick device restart.** If the device restarts before it has sent 1000 frames, the app treats the new frames as late until they pass the last known `frame_id`. This takes less than a second.
+- **Measurements run on the main thread.** At slow time bases the screen holds millions of samples. With the measure menu open, every new capture and every change of Time/Div or H-Pos measures all of them again.
+- **Receive counters are not shown.** `OscilloscopeUdpService` still publishes them with `StatsUpdated`, but no part of the UI subscribes.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.
 - **`python_helper/config_test.py` in the firmware repository is outdated.** It expects the old frame magic `0xADCD0003`, so its stream monitor sees no frames. It also offers the 50 Ω modes that the device rejects. `udp_reader.py` is up to date.

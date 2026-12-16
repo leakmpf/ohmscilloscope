@@ -55,6 +55,12 @@
                         CommandParameter="{x:Static models:ControlPanel.Calibration}"
                         BackgroundColor="{Binding IsCalibrationPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
+                <Button Grid.Column="3"
+                        Text="Connection"
+                        Command="{Binding TogglePanelCommand}"
+                        CommandParameter="{x:Static models:ControlPanel.Connection}"
+                        BackgroundColor="{Binding IsConnectionPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
+                        Style="{StaticResource OscSoftKey}"/>
             </Grid>
         </Grid>
 
@@ -771,6 +777,25 @@
 
                         <Label Text="{Binding CalibrationFilePath, StringFormat='Stored in {0}'}"
                                LineBreakMode="CharacterWrap"
+                               Style="{StaticResource OscHintLabel}"/>
+                    </VerticalStackLayout>
+
+                    <!-- Connection menu: receive counters of the UDP stream, updated once per second -->
+                    <VerticalStackLayout Spacing="10" IsVisible="{Binding IsConnectionPanelActive}">
+                        <Label Text="Connection" Style="{StaticResource OscSectionLabel}"/>
+                        <Border Style="{StaticResource OscChannelGroupBorder}">
+                            <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding ConnectionReadouts}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:MeasurementReadout">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <Label Text="{Binding Name}" Style="{StaticResource OscReadoutName}"/>
+                                            <Label Grid.Column="1" Text="{Binding ValueText}" Style="{StaticResource OscReadoutValue}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </Border>
+                        <Label Text="All counters except Packets/s count from the start of the app. About 1100 packets/s is normal."
                                Style="{StaticResource OscHintLabel}"/>
                     </VerticalStackLayout>
 

@@ -519,9 +519,9 @@ flowchart LR
 
 Every path point is a native call on Android. With more than two samples per pixel column, `TraceDecimator` therefore keeps only the minimum and maximum of each column, so that short peaks stay visible. The X-Y trace is limited to 8000 points.
 
-### Measure and cursor menus
+### Soft keys, measure and cursor menus
 
-The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure`, `Cursor` or `Calibration`. Pressing the key of the open menu returns to `Main`.
+The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure`, `Cursor`, `Calibration` or `Connection`. Pressing the key of the open menu returns to `Main`. The `Connection` menu shows the receive counters that `OscilloscopeUdpService.StatsUpdated` publishes once per second.
 
 - **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
 - **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the ADC (`sample × ChannelData.ReferenceVolts`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 16 LSB peak-to-peak; frequency needs two rising edges on screen.
@@ -555,7 +555,7 @@ Component tolerances make each board read its inputs a little too high or too lo
 |---|---|---|
 | Receive task | `UdpReceiver.ReceiveLoop` | Only receives and queues. Never waits for processing. |
 | Process task | `ProcessPacket`, `FrameReceived`, `FeedSamples`, `ResultReady` | No UI access. An escaping exception would end the stream. |
-| Monitor task | `MonitorDataLiveStatus` | Checks for live data every 100 ms, publishes statistics every second (`StatsUpdated`, not shown in the UI) |
+| Monitor task | `MonitorDataLiveStatus` | Checks for live data every 100 ms, publishes statistics every second (`StatsUpdated`, shown in the connection menu) |
 | Main thread | ViewModels, views, drawing | Never runs the engine |
 
 ```mermaid
@@ -680,6 +680,7 @@ classDiagram
         +string CalibrationFilePath
         +CursorViewModel Cursors
         +MeasureViewModel Measurements
+        +MeasurementReadout[] ConnectionReadouts
         +DisplayMode DisplayMode
         +int XChannelIndex
         +int YChannelIndex
@@ -712,6 +713,7 @@ classDiagram
         -PushEngineSettings()
         -CanShowResult() bool
         -OnResultReady(AcquisitionResult)
+        -ShowStats(UdpStreamStats stats)
         -ShowLatestResult()
     }
     class ChannelViewModel {
@@ -788,6 +790,7 @@ classDiagram
     OscilloscopeViewModel *-- CursorViewModel : Cursors
     OscilloscopeViewModel *-- MeasureViewModel : Measurements
     MeasureViewModel *-- "12" MeasurementReadout
+    OscilloscopeViewModel *-- "6" MeasurementReadout : ConnectionReadouts
     OscilloscopeViewModel --> IDialogService
     OscilloscopeViewModel --> CalibrationStore
     OscilloscopeViewModel --> OscilloscopeUdpService
@@ -1004,6 +1007,7 @@ classDiagram
         Measure
         Cursor
         Calibration
+        Connection
     }
     class AcquisitionDisplayState {
         <<enumeration>>
@@ -1223,7 +1227,6 @@ Changing `ChannelCount` is not enough. Two channels are fixed in the frame layou
 - **Some losses inside the device are invisible.** If the device drops a DMA block because its queue or ring buffer is full, it only counts this (`dma_queue_drops`, `ring_overflow_count`). The stream then contains a gap without a discontinuity flag.
 - **Short dropout after a quick device restart.** If the device restarts before it has sent 1000 frames, the app treats the new frames as late until they pass the last known `frame_id`. This takes less than a second.
 - **Measurements run on the main thread.** At slow time bases the screen holds millions of samples. With the measure menu open, every new capture and every change of Time/Div or H-Pos measures all of them again.
-- **Receive counters are not shown.** `OscilloscopeUdpService` still publishes them with `StatsUpdated`, but no part of the UI subscribes.
 - **One gain correction per channel.** The factor is the same for all ten gain steps. If the error of the analog path depends on the gain step, the correction is exact only at the step it was calibrated at. There is also no offset correction.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.
 - **`python_helper/config_test.py` in the firmware repository is outdated.** It expects the old frame magic `0xADCD0003`, so its stream monitor sees no frames. It also offers the 50 Ω modes that the device rejects. `udp_reader.py` is up to date.

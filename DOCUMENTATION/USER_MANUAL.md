@@ -15,8 +15,9 @@ OhmScilloscope shows the signals of the ohmscilloscope hardware, a two-channel o
 9. [Measure](#9-measure)
 10. [Cursor](#10-cursor)
 11. [Gain calibration](#11-gain-calibration)
-12. [Typical measurements](#12-typical-measurements)
-13. [Troubleshooting](#13-troubleshooting)
+12. [Connection](#12-connection)
+13. [Typical measurements](#13-typical-measurements)
+14. [Troubleshooting](#14-troubleshooting)
 
 ## 1. Quick start
 
@@ -52,7 +53,7 @@ In X-Y mode the border is grey, or red without data.
 
 ### Soft keys
 
-The keys under the display open a menu in the control panel: **Measure**, **Cursor** and **Gain Cal**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
+The keys under the display open a menu in the control panel: **Measure**, **Cursor**, **Gain Cal** and **Connection**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
 
 ## 3. Acquisition: RUN, SINGLE, STOP
 
@@ -188,7 +189,22 @@ Component tolerances make every device read its inputs a little too high or too 
 5. Press **Gain Cal** and type the factor for the channel.
 6. Check **Vpp** in the Measure menu again.
 
-## 12. Typical measurements
+## 12. Connection
+
+Press **Connection** under the display to check the WiFi link. The counters are updated once per second.
+
+| Counter | Meaning |
+|---|---|
+| Packets/s | Valid packets in the last second. About 1100 is normal. |
+| Lost | Packets that never arrived. A rising value means a weak WiFi connection. |
+| Too slow | Packets dropped because the app could not keep up. |
+| Late | Late or duplicate packets. |
+| Invalid | Packets in an unknown format, for example from a different firmware version. |
+| Socket errors | Errors reported by the operating system. |
+
+All counters except Packets/s count from the start of the app. `—` means that the app has not received anything yet.
+
+## 13. Typical measurements
 
 ### Watch a repeating signal
 
@@ -211,13 +227,14 @@ Component tolerances make every device read its inputs a little too high or too 
 3. Switch to **X-Y** and choose the X and Y channels.
 4. Adjust Volt/Div and position of both channels.
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
 | Problem | Solution |
 |---|---|
 | Border stays red | Check that the computer or tablet is connected to the `ohmscilloscope` network and that no other client is. On Windows, allow the app through the firewall. Only one program at a time can receive the data (UDP port 12345), so close other copies of the app and restart it. |
-| Border stays red although the device is connected | App and firmware versions may not match. |
-| Pictures arrive irregularly | Move closer to the device or away from other WiFi networks, and close other programs. |
+| **Invalid** keeps rising (Connection menu) | App and firmware versions do not match. |
+| **Lost** keeps rising (Connection menu) | Move closer to the device or away from other WiFi networks. |
+| **Too slow** keeps rising (Connection menu) | Close other programs. |
 | Measurements show `—` | Show at least two periods for frequency and period. Check that the source channel is visible and the display is in Y-T mode. |
 | Mode button only shows a message | Press **RECONFIG** first. |
 | Border is orange | Move the trigger level into the signal. Check trigger channel and edge. |

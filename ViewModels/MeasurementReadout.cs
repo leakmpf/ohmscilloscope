@@ -3,7 +3,7 @@ using ohmscilloscope.Helpers;
 
 namespace ohmscilloscope.ViewModels;
 
-/// <summary>One line of the measure menu: a fixed name and the current value.</summary>
+/// <summary>One line of a readout menu (measure, connection): a fixed name and the current value.</summary>
 public partial class MeasurementReadout : ObservableObject
 {
     [ObservableProperty]

@@ -85,6 +85,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsMeasurePanelActive))]
     [NotifyPropertyChangedFor(nameof(IsCursorPanelActive))]
     [NotifyPropertyChangedFor(nameof(IsCalibrationPanelActive))]
+    [NotifyPropertyChangedFor(nameof(IsConnectionPanelActive))]
     private ControlPanel activePanel = ControlPanel.Main;
 
     [ObservableProperty]
@@ -162,6 +163,19 @@ public partial class OscilloscopeViewModel : ObservableObject
     public bool IsMeasurePanelActive     => ActivePanel == ControlPanel.Measure;
     public bool IsCursorPanelActive      => ActivePanel == ControlPanel.Cursor;
     public bool IsCalibrationPanelActive => ActivePanel == ControlPanel.Calibration;
+    public bool IsConnectionPanelActive  => ActivePanel == ControlPanel.Connection;
+
+    // Receive counters for the connection menu. "Too slow" means the app could not keep up,
+    // "lost" means the packet never arrived (WiFi). Updated once per second.
+    private readonly MeasurementReadout _packetsPerSecond = new("Packets/s");
+    private readonly MeasurementReadout _lostPackets      = new("Lost");
+    private readonly MeasurementReadout _queueDrops       = new("Too slow");
+    private readonly MeasurementReadout _latePackets      = new("Late");
+    private readonly MeasurementReadout _invalidPackets   = new("Invalid");
+    private readonly MeasurementReadout _socketErrors     = new("Socket errors");
+
+    /// <summary>Lines of the connection menu, in the order shown.</summary>
+    public MeasurementReadout[] ConnectionReadouts { get; }
 
     /// <summary>Where the gain calibration is stored, shown in the calibration menu.</summary>
     public string CalibrationFilePath => _calibrationStore.FilePath;
@@ -209,6 +223,8 @@ public partial class OscilloscopeViewModel : ObservableObject
     {
         _dialogService    = dialogService;
         _calibrationStore = calibrationStore;
+
+        ConnectionReadouts = [_packetsPerSecond, _lostPackets, _queueDrops, _latePackets, _invalidPackets, _socketErrors];
 
         // Before the channels are wired up, so loading does not save the file again.
         float[] gainFactors = calibrationStore.Load()?.ChannelGainFactors ?? [];
@@ -552,6 +568,9 @@ public partial class OscilloscopeViewModel : ObservableObject
 
         udpService.DataLiveStatusChanged += isLive => OnDataLiveStatusChanged(engine, isLive);
 
+        // Raised on the main thread once per second.
+        udpService.StatsUpdated += ShowStats;
+
         // The service has logged the error already.
         udpService.ConnectionError += _ => MainThread.BeginInvokeOnMainThread(() =>
         {
@@ -583,6 +602,17 @@ public partial class OscilloscopeViewModel : ObservableObject
 
         // Turn red at once, and leave red when data is back, not only after the next capture.
         AcquisitionDisplayState = IdleDisplayState();
+    }
+
+    /// <summary>Main thread. All counters except packets per second count from the start of the app.</summary>
+    private void ShowStats(UdpStreamStats stats)
+    {
+        _packetsPerSecond.ValueText = stats.PacketsPerSecond.ToString();
+        _lostPackets.ValueText      = stats.Lost.ToString();
+        _queueDrops.ValueText       = stats.QueueDrops.ToString();
+        _latePackets.ValueText      = stats.Late.ToString();
+        _invalidPackets.ValueText   = stats.Invalid.ToString();
+        _socketErrors.ValueText     = stats.SocketErrors.ToString();
     }
 
     // -------------------------------------------------------------------------

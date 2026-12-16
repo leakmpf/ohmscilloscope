@@ -435,9 +435,10 @@
         <Setter Property="TextColor" Value="{StaticResource White}" />
         <Setter Property="FontAttributes" Value="Bold" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="CornerRadius" Value="3" />
-        <Setter Property="BorderWidth" Value="1" />
-        <Setter Property="BorderColor" Value="{StaticResource OscSoftKeyStroke}" />
+        <Setter Property="CornerRadius" Value="5" />
+        <!-- Same frame as the control panel next to the keys: thickness, corners and color -->
+        <Setter Property="BorderWidth" Value="3" />
+        <Setter Property="BorderColor" Value="{StaticResource OscPanelStroke}" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="HeightRequest" Value="36" />
     </Style>

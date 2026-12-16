@@ -80,7 +80,7 @@
         <Border Grid.Column="1"
                 Margin="5"
                 BackgroundColor="{StaticResource OscPanelBg}"
-                StrokeThickness="5"
+                StrokeThickness="3"
                 Stroke="{StaticResource OscPanelStroke}">
             <Border.StrokeShape>
                 <RoundRectangle CornerRadius="5"/>

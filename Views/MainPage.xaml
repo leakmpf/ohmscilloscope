@@ -33,11 +33,11 @@
 
             <!-- Soft keys under the display, evenly spaced like the bezel keys of a bench scope.
                  Each key opens its menu in the control panel; pressing it again returns to the
-                 main menu. -->
+                 main menu. The bottom margin matches the control panel's, so both end on one line. -->
             <Grid Grid.Row="1"
                   ColumnDefinitions="*,*,*,*,*,*"
                   ColumnSpacing="8"
-                  Margin="5,2,5,0">
+                  Margin="5,2,5,5">
                 <Button Text="Connection"
                         Command="{Binding TogglePanelCommand}"
                         CommandParameter="{x:Static models:ControlPanel.Connection}"

@@ -38,16 +38,16 @@
                   ColumnDefinitions="*,*,*,*,*,*"
                   ColumnSpacing="8"
                   Margin="5,2,5,0">
-                <Button Text="Measure"
+                <Button Text="Connection"
                         Command="{Binding TogglePanelCommand}"
-                        CommandParameter="{x:Static models:ControlPanel.Measure}"
-                        BackgroundColor="{Binding IsMeasurePanelActive, Converter={StaticResource SoftKeyColorConverter}}"
+                        CommandParameter="{x:Static models:ControlPanel.Connection}"
+                        BackgroundColor="{Binding IsConnectionPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
                 <Button Grid.Column="1"
-                        Text="Cursor"
+                        Text="Gain Cal"
                         Command="{Binding TogglePanelCommand}"
-                        CommandParameter="{x:Static models:ControlPanel.Cursor}"
-                        BackgroundColor="{Binding IsCursorPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
+                        CommandParameter="{x:Static models:ControlPanel.Calibration}"
+                        BackgroundColor="{Binding IsCalibrationPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
                 <Button Grid.Column="2"
                         Text="Math"
@@ -56,16 +56,16 @@
                         BackgroundColor="{Binding IsMathPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
                 <Button Grid.Column="3"
-                        Text="Gain Cal"
+                        Text="Measure"
                         Command="{Binding TogglePanelCommand}"
-                        CommandParameter="{x:Static models:ControlPanel.Calibration}"
-                        BackgroundColor="{Binding IsCalibrationPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
+                        CommandParameter="{x:Static models:ControlPanel.Measure}"
+                        BackgroundColor="{Binding IsMeasurePanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
                 <Button Grid.Column="4"
-                        Text="Connection"
+                        Text="Cursor"
                         Command="{Binding TogglePanelCommand}"
-                        CommandParameter="{x:Static models:ControlPanel.Connection}"
-                        BackgroundColor="{Binding IsConnectionPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
+                        CommandParameter="{x:Static models:ControlPanel.Cursor}"
+                        BackgroundColor="{Binding IsCursorPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
             </Grid>
         </Grid>

@@ -54,7 +54,7 @@ In X-Y mode the border is grey, or red without data.
 
 ### Soft keys
 
-The keys under the display open a menu in the control panel: **Measure**, **Cursor**, **Math**, **Gain Cal** and **Connection**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
+The keys under the display open a menu in the control panel. From left to right: **Connection**, **Gain Cal**, **Math**, **Measure** and **Cursor**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
 
 ## 3. Acquisition: RUN, SINGLE, STOP
 

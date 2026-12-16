@@ -2,7 +2,7 @@ namespace ohmscilloscope.Models;
 
 /// <summary>
 /// The menu shown in the control panel below the acquisition buttons. Only one at a time:
-/// the soft keys under the display open Measure, Cursor, Math, Calibration or Connection, pressing the key again
+/// the soft keys under the display open Connection, Calibration, Math, Measure or Cursor, pressing the key again
 /// returns to Main.
 /// </summary>
 public enum ControlPanel

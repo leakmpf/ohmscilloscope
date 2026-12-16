@@ -77,9 +77,12 @@ public partial class OscilloscopeViewModel : ObservableObject
     [ObservableProperty]
     private bool isDataLive;
 
-    // Receive counters shown under the display, updated once per second.
+    // Menu below the acquisition buttons, chosen with the soft keys under the display.
     [ObservableProperty]
-    private string diagnosticsText = "";
+    [NotifyPropertyChangedFor(nameof(IsMainPanelActive))]
+    [NotifyPropertyChangedFor(nameof(IsMeasurePanelActive))]
+    [NotifyPropertyChangedFor(nameof(IsCursorPanelActive))]
+    private ControlPanel activePanel = ControlPanel.Main;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsYTMode))]
@@ -148,6 +151,14 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     public ObservableCollection<ChannelViewModel> Channels { get; } = [];
 
+    public CursorViewModel Cursors { get; }
+    public MeasureViewModel Measurements { get; }
+
+    // One menu at a time: drives the visibility of the menus and the soft key colors.
+    public bool IsMainPanelActive    => ActivePanel == ControlPanel.Main;
+    public bool IsMeasurePanelActive => ActivePanel == ControlPanel.Measure;
+    public bool IsCursorPanelActive  => ActivePanel == ControlPanel.Cursor;
+
     public string AcquisitionModeText => AcquisitionMode switch
     {
         AcquisitionMode.Run    => "RUN",
@@ -200,6 +211,9 @@ public partial class OscilloscopeViewModel : ObservableObject
             Display.ChannelVoltScale[channelIndex] = channel.VoltDivVolts;
         }
 
+        Cursors      = new(Display, Channels, () => DisplayInvalidated?.Invoke());
+        Measurements = new(Data, Display, Channels);
+
         // Initial display values
         Display.TimeDivSeconds       = TimeDivSeconds;
         Display.TriggerHorizPosition = TriggerHorizPosition;
@@ -227,6 +241,12 @@ public partial class OscilloscopeViewModel : ObservableObject
 #if ANDROID
         DeviceDisplay.Current.KeepScreenOn = value == AcquisitionMode.Run;
 #endif
+    }
+
+    partial void OnActivePanelChanged(ControlPanel value)
+    {
+        Cursors.IsActive      = value == ControlPanel.Cursor;
+        Measurements.IsActive = value == ControlPanel.Measure;
     }
 
     partial void OnDisplayModeChanged(DisplayMode value)
@@ -296,6 +316,8 @@ public partial class OscilloscopeViewModel : ObservableObject
             case nameof(ChannelViewModel.IsVisible):
                 Display.ChannelVisible[channel.Index] = channel.IsVisible;
                 EnsureTriggerOnVisibleChannel();
+                Cursors.EnsureVisibleChannel();
+                Measurements.EnsureVisibleChannel();
                 break;
             case nameof(ChannelViewModel.PositionOffset):
                 Display.ChannelOffset[channel.Index] = channel.PositionOffset;
@@ -365,6 +387,11 @@ public partial class OscilloscopeViewModel : ObservableObject
         await _dialogService.ShowAlertAsync("RECONFIG failed", message);
     }
 
+    /// <summary>Soft key: opens its menu, or returns to the main menu if it is open already.</summary>
+    [RelayCommand]
+    private void TogglePanel(ControlPanel panel) =>
+        ActivePanel = ActivePanel == panel ? ControlPanel.Main : panel;
+
     [RelayCommand]
     private void SetDisplayMode(DisplayMode mode) => DisplayMode = mode;
 
@@ -413,7 +440,8 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     // Only visible channels can be the trigger source; with all channels hidden nothing changes.
     [RelayCommand]
-    private void CycleTriggerChannel() => TriggerChannel = NextVisibleChannel(TriggerChannel) ?? TriggerChannel;
+    private void CycleTriggerChannel() =>
+        TriggerChannel = ChannelViewModel.NextVisibleIndex(Channels, TriggerChannel) ?? TriggerChannel;
 
     [RelayCommand]
     private void SetTriggerEdge(TriggerEdgeMode mode) => TriggerEdgeMode = mode;
@@ -500,10 +528,6 @@ public partial class OscilloscopeViewModel : ObservableObject
         };
 
         udpService.DataLiveStatusChanged += isLive => OnDataLiveStatusChanged(engine, isLive);
-
-        udpService.StatsUpdated += stats => DiagnosticsText =
-            $"{stats.PacketsPerSecond} pkt/s  ·  lost {stats.Lost}  ·  too slow {stats.QueueDrops}  ·  " +
-            $"late {stats.Late}  ·  invalid {stats.Invalid}  ·  socket errors {stats.SocketErrors}";
 
         // The service has logged the error already.
         udpService.ConnectionError += _ => MainThread.BeginInvokeOnMainThread(() =>
@@ -613,7 +637,16 @@ public partial class OscilloscopeViewModel : ObservableObject
     // Helpers
     // -------------------------------------------------------------------------
 
-    private void Invalidate() => DisplayInvalidated?.Invoke();
+    /// <summary>
+    /// Redraws the display. Cursor and measurement readouts derive from the same display
+    /// state as the drawing, so they are updated here too.
+    /// </summary>
+    private void Invalidate()
+    {
+        Cursors.Refresh();
+        Measurements.Refresh();
+        DisplayInvalidated?.Invoke();
+    }
 
     /// <summary>State shown while no capture result is on screen.</summary>
     private AcquisitionDisplayState IdleDisplayState()
@@ -627,21 +660,6 @@ public partial class OscilloscopeViewModel : ObservableObject
     }
 
     private ChannelViewModel ChannelAt(int index) => Channels[Math.Clamp(index, 0, Channels.Count - 1)];
-
-    /// <summary>
-    /// The first visible channel after <paramref name="start"/>, wrapping around and ending
-    /// with <paramref name="start"/> itself. Null when all channels are hidden.
-    /// </summary>
-    private int? NextVisibleChannel(int start)
-    {
-        for (int step = 1; step <= Channels.Count; step++)
-        {
-            int index = (start + step) % Channels.Count;
-            if (Channels[index].IsVisible)
-                return index;
-        }
-        return null;
-    }
 
     /// <summary>
     /// Moves the trigger off a hidden channel onto a visible one. With all channels hidden

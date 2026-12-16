@@ -20,6 +20,10 @@
             <conv:BoolToColorConverter x:Key="ActiveButtonColorConverter"
                                        TrueColor="{StaticResource Accent}"
                                        FalseColor="{StaticResource OscControlBg}" />
+            <!-- Soft keys: accent while their menu is open, bezel grey otherwise -->
+            <conv:BoolToColorConverter x:Key="SoftKeyColorConverter"
+                                       TrueColor="{StaticResource Accent}"
+                                       FalseColor="{StaticResource OscSoftKeyBg}" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

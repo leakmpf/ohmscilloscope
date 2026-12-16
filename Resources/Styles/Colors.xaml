@@ -56,6 +56,16 @@
     <Color x:Key="OscXYGridDot">#3a2a3a</Color>
     <Color x:Key="OscXYGridCenter">#5a4a5a</Color>
 
+    <!-- Cursors: violet, apart from the channel, trigger and XY colors -->
+    <Color x:Key="OscCursor">#c77dff</Color>
+
+    <!-- Soft keys under the display: dark bezel keys, the selected one in Accent -->
+    <Color x:Key="OscSoftKeyBg">#303030</Color>
+    <Color x:Key="OscSoftKeyStroke">#4a4a4a</Color>
+
+    <!-- Readouts in the measure and cursor menus -->
+    <Color x:Key="OscReadoutValue">#f0f0f0</Color>
+
     <Color x:Key="OscRunMode">#10AE4D</Color>
     <Color x:Key="OscSingleMode">#dbc70c</Color>
 

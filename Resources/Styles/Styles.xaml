@@ -429,6 +429,47 @@
         <Setter Property="FontAttributes" Value="Bold" />
     </Style>
 
+    <!-- Soft key under the display (Measure, Cursor): flat bezel key, BackgroundColor bound to the selection -->
+    <Style x:Key="OscSoftKey" TargetType="Button">
+        <Setter Property="TextColor" Value="{StaticResource White}" />
+        <Setter Property="FontAttributes" Value="Bold" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="BorderWidth" Value="1" />
+        <Setter Property="BorderColor" Value="{StaticResource OscSoftKeyStroke}" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HeightRequest" Value="36" />
+    </Style>
+
+    <!-- Cursor position slider -->
+    <Style x:Key="OscCursorSlider" TargetType="Slider">
+        <Setter Property="ThumbColor" Value="{StaticResource OscCursor}" />
+        <Setter Property="MinimumTrackColor" Value="{StaticResource OscCursor}" />
+        <Setter Property="MaximumTrackColor" Value="{StaticResource OscSliderTrackOff}" />
+    </Style>
+
+    <!-- Name of a readout line (measure and cursor menus) -->
+    <Style x:Key="OscReadoutName" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource OscControlText}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="VerticalOptions" Value="Center" />
+    </Style>
+
+    <!-- Value of a readout line, right-aligned so the units line up -->
+    <Style x:Key="OscReadoutValue" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource OscReadoutValue}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontAttributes" Value="Bold" />
+        <Setter Property="HorizontalTextAlignment" Value="End" />
+        <Setter Property="VerticalOptions" Value="Center" />
+    </Style>
+
+    <!-- Short note in a menu, e.g. that cursors need Y-T mode -->
+    <Style x:Key="OscHintLabel" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource OscControlText}" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+
     <!-- Channel group box -->
     <Style x:Key="OscChannelGroupBorder" TargetType="Border">
         <Setter Property="BackgroundColor" Value="{StaticResource OscChannelGroupBg}" />

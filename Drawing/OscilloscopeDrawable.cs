@@ -11,7 +11,7 @@ namespace ohmscilloscope.Drawing;
 public class OscilloscopeDrawable : IDrawable
 {
     /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±VRef.</summary>
-    private const float VRef = 2.5f;
+    private const float VRef = ChannelData.ReferenceVolts;
 
     private readonly ChannelData     _data;
     private readonly DisplaySettings _display;
@@ -24,17 +24,24 @@ public class OscilloscopeDrawable : IDrawable
     private readonly Color   _xyGridCenterColor;
     private readonly Color   _xyTraceColor;
     private readonly Color   _triggerColor;
+    private readonly Color   _cursorColor;
     private readonly Color[] _channelColors;
 
     /// <summary>Upper limit for the XY trace; the path gets too slow to draw beyond this.</summary>
     private const int MaxXYPoints = 8000;
 
     /// <summary>Grid divisions across the display, in both directions.</summary>
-    private const int GridDivisions = 10;
+    private const int GridDivisions = DisplaySettings.GridDivisions;
 
     // Triangle markers (trigger position, zero lines): half the base width and the length.
     private const float MarkerHalfWidth = 6f;
     private const float MarkerLength    = 9f;
+
+    // Cursor labels: X labels at the bottom (the trigger marker is at the top), Y labels left
+    // of the "T" of the trigger line.
+    private const float CursorLabelWidth  = 20f;
+    private const float CursorLabelHeight = 14f;
+    private const float CursorLabelInset  = 40f;
 
     // Scratch buffer for the decimated trace, reused between frames.
     private int[] _selectedIndices = [];
@@ -51,6 +58,7 @@ public class OscilloscopeDrawable : IDrawable
         _xyGridCenterColor = AppRes.Color("OscXYGridCenter");
         _xyTraceColor      = AppRes.Color("OscXYTrace");
         _triggerColor      = AppRes.Color("OscTrigger");
+        _cursorColor       = AppRes.Color("OscCursor");
         _channelColors     = Enumerable.Range(0, data.ChannelCount).Select(AppRes.ChannelColor).ToArray();
     }
 
@@ -76,6 +84,7 @@ public class OscilloscopeDrawable : IDrawable
                 DrawChannel(canvas, dirtyRect, _data[i], _channelColors[i], i);
         }
 
+        DrawCursors(canvas, dirtyRect);
         DrawZeroMarkers(canvas, dirtyRect);
     }
 
@@ -233,22 +242,8 @@ public class OscilloscopeDrawable : IDrawable
         float centerY = rect.Top + rect.Height / 2;
         float channelOffset = OffsetPixels(channelIndex, rect.Height);
 
-        int visibleSamples = (int)(GridDivisions * (double)_display.TimeDivSeconds * rate);
-        visibleSamples = Math.Clamp(visibleSamples, 1, samples.Length);
-
-        int startIndex;
-        if (_display.DisplayFromEnd)
-        {
-            // No-trigger: show most recent data, anchored at right edge.
-            startIndex = samples.Length - visibleSamples;
-        }
-        else
-        {
-            // Triggered: position the window so the trigger sits at TriggerHorizPosition.
-            int preTriggerView = (int)(_display.TriggerHorizPosition * visibleSamples);
-            startIndex = _display.TriggerPointIndex - preTriggerView;
-            startIndex = Math.Clamp(startIndex, 0, Math.Max(0, samples.Length - visibleSamples));
-        }
+        // The same window the measurements use.
+        var (startIndex, visibleSamples) = DisplayWindow.Visible(samples.Length, rate, _display);
 
         // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
         float voltScale = VRef / _display.ChannelVoltScale[channelIndex];
@@ -300,6 +295,51 @@ public class OscilloscopeDrawable : IDrawable
 
         canvas.FillColor = _triggerColor;
         canvas.FillPath(path);
+    }
+
+    /// <summary>
+    /// Cursor lines while the cursor menu is open: X cursors are vertical (time),
+    /// Y cursors horizontal (voltage). Dashed, so the trace below stays readable.
+    /// </summary>
+    private void DrawCursors(ICanvas canvas, RectF rect)
+    {
+        if (!_display.ShowCursorX && !_display.ShowCursorY)
+            return;
+
+        canvas.StrokeColor       = _cursorColor;
+        canvas.StrokeSize        = 1;
+        canvas.StrokeDashPattern = [4, 3];
+        canvas.FontColor         = _cursorColor;
+        canvas.FontSize          = 10;
+
+        if (_display.ShowCursorX)
+        {
+            DrawCursorX(canvas, rect, _display.CursorX1Div, "X1");
+            DrawCursorX(canvas, rect, _display.CursorX2Div, "X2");
+        }
+        if (_display.ShowCursorY)
+        {
+            DrawCursorY(canvas, rect, _display.CursorY1Div, "Y1");
+            DrawCursorY(canvas, rect, _display.CursorY2Div, "Y2");
+        }
+
+        canvas.StrokeDashPattern = null;
+    }
+
+    private static void DrawCursorX(ICanvas canvas, RectF rect, float positionDiv, string label)
+    {
+        float x = rect.Left + positionDiv * rect.Width / GridDivisions;
+        canvas.DrawLine(x, rect.Top, x, rect.Bottom);
+        canvas.DrawString(label, x + 2, rect.Bottom - CursorLabelHeight, CursorLabelWidth, CursorLabelHeight,
+            HorizontalAlignment.Left, VerticalAlignment.Center);
+    }
+
+    private static void DrawCursorY(ICanvas canvas, RectF rect, float positionDiv, string label)
+    {
+        float y = rect.Top + rect.Height / 2 - positionDiv * rect.Height / GridDivisions;
+        canvas.DrawLine(rect.Left, y, rect.Right, y);
+        canvas.DrawString(label, rect.Right - CursorLabelInset, y - CursorLabelHeight, CursorLabelWidth, CursorLabelHeight,
+            HorizontalAlignment.Left, VerticalAlignment.Center);
     }
 
     /// <summary>

@@ -232,6 +232,22 @@ public partial class ChannelViewModel : ObservableObject
     // -------------------------------------------------------------------------
 
     /// <summary>
+    /// The first visible channel after <paramref name="start"/>, wrapping around and ending
+    /// with <paramref name="start"/> itself. Null when all channels are hidden.
+    /// Used by every source selector (trigger, cursor, measure): only visible channels can be a source.
+    /// </summary>
+    public static int? NextVisibleIndex(IReadOnlyList<ChannelViewModel> channels, int start)
+    {
+        for (int step = 1; step <= channels.Count; step++)
+        {
+            int index = (start + step) % channels.Count;
+            if (channels[index].IsVisible)
+                return index;
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Snaps a volts/div value onto the 2-significant-digit grid: the quantum is 10%
     /// of the current decade (1 mV in [10,100) mV, 10 mV in [0.1,1) V, 0.1 V in [1,2] V).
     /// Typed entry values round up to the next grid value; everything else rounds to nearest.

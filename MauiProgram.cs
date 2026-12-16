@@ -18,7 +18,7 @@ public static class MauiProgram
                 fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
             });
 
-        ChannelSlider.RegisterOutline();
+        OutlinedSlider.RegisterOutline();
 
         builder.Services.AddSingleton<IDialogService, DialogService>();
         builder.Services.AddSingleton<CalibrationStore>();

@@ -165,7 +165,7 @@ Press **Cursor** under the display. It offers two time cursors (X1, X2) and two 
 
 - **X1, X2, Y1, Y2** buttons show or hide each cursor separately. A shown cursor's button is violet.
 - A shown cursor stays on the display after you close the menu or open another one.
-- **Sliders** move each cursor across the display. The slider of a hidden cursor is locked.
+- **Sliders** move each cursor across the display. The slider of a hidden cursor is grey with a thin violet outline, like the slider of a hidden channel. It can still be moved.
 - A hidden cursor shows `—`. **ΔX**, **1/ΔX** and **ΔY** need both cursors of the pair.
 - **X1, X2** show the time relative to the trigger position (H-Pos). **ΔX** is the difference, **1/ΔX** the matching frequency.
 - **Y1, Y2** show the voltage of the source channel at that height. **ΔY** is the difference. Tap the channel badge to change the source.
@@ -180,7 +180,7 @@ Press **Math** under the display. The math trace combines two channels and is dr
 - **Badges:** source A on the left, source B on the right. Tap a badge to change its channel. A hidden channel can be a source too, e.g. to show only the difference of two probes.
 - **A + B, A − B, A × B** choose the operation. The formula is shown between the badges.
 - **Scale:** **<** and **>** change the scale in steps of 1-2-5. A sum or difference is in V/div, a product in V²/div.
-- **Position** moves the zero line of the trace. It is marked with `M` on the left. **Center** puts it back in the middle.
+- **Position** moves the zero line of the trace. It is marked with `M` on the left. **Center** puts it back in the middle. While the trace is off, the slider is grey with a thin mint outline.
 - Voltages are at the converter input, like Volt/Div. They do not include the gain setting.
 - The math trace is shown in Y-T mode only. Measure, cursors and the trigger work on channels, not on the math trace.
 

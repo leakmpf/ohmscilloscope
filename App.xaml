@@ -8,6 +8,12 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+                <!-- Converters the slider styles use: after the colors they need, before Styles.xaml -->
+                <ResourceDictionary>
+                    <!-- Cursor and math sliders: own color while on, grey with an outline while off -->
+                    <conv:BoolToSliderColorConverter x:Key="CursorSliderColorConverter" Color="{StaticResource OscCursor}" />
+                    <conv:BoolToSliderColorConverter x:Key="MathSliderColorConverter" Color="{StaticResource OscMath}" />
+                </ResourceDictionary>
                 <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
 

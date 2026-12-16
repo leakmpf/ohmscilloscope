@@ -72,7 +72,7 @@ The app follows MVVM and uses the source generators of CommunityToolkit.Mvvm.
 ```mermaid
 flowchart TB
     subgraph view["View layer"]
-        Views["Views<br/>MainPage, ChannelBadge, ChannelSlider"]
+        Views["Views<br/>MainPage, ChannelBadge, OutlinedSlider"]
         Converters["Converters<br/>state to color"]
         Drawing["Drawing<br/>OscilloscopeDrawable, TraceDecimator"]
     end
@@ -122,7 +122,7 @@ sequenceDiagram
     participant UDP as OscilloscopeUdpService
 
     P->>M: CreateMauiApp()
-    M->>M: ChannelSlider.RegisterOutline()
+    M->>M: OutlinedSlider.RegisterOutline()
     M->>DI: IDialogService, CalibrationStore and OscilloscopeViewModel (singleton)
     M->>DI: MainPage (transient)
     Note over P,DI: App creates the window with AppShell, which requests MainPage
@@ -606,7 +606,7 @@ classDiagram
     MainPage --> OscilloscopeViewModel : BindingContext
     MainPage --> OscilloscopeDrawable : creates
     MainPage *-- ChannelBadge
-    MainPage *-- ChannelSlider
+    MainPage *-- OutlinedSlider
     OscilloscopeViewModel *-- "2" ChannelViewModel
     OscilloscopeViewModel *-- CursorViewModel
     OscilloscopeViewModel *-- MeasureViewModel
@@ -652,12 +652,14 @@ classDiagram
         +ChannelViewModel Channel
         +ICommand Command
     }
-    class ChannelSlider {
+    class OutlinedSlider {
         <<partial>>
         +BindableProperty OutlineColorProperty$
+        +BindableProperty IsOnProperty$
         +Color OutlineColor
+        +bool IsOn
         +RegisterOutline()$
-        -ApplyOutline(ISliderHandler, ChannelSlider)$
+        -ApplyOutline(ISliderHandler, OutlinedSlider)$
     }
     class FocusOnVisibleBehavior {
         #OnAttachedTo(Entry)
@@ -667,18 +669,23 @@ classDiagram
     Shell <|-- AppShell
     ContentPage <|-- MainPage
     ContentView <|-- ChannelBadge
-    Slider <|-- ChannelSlider
+    Slider <|-- OutlinedSlider
     Behavior~Entry~ <|-- FocusOnVisibleBehavior
     MauiProgram ..> App : starts
-    MauiProgram ..> ChannelSlider : RegisterOutline
+    MauiProgram ..> OutlinedSlider : RegisterOutline
     App ..> AppShell : creates
     AppShell ..> MainPage : route
     MainPage *-- ChannelBadge
-    MainPage *-- ChannelSlider
+    MainPage *-- OutlinedSlider
     MainPage *-- FocusOnVisibleBehavior
 ```
 
-`ApplyOutline` is implemented only for Windows, in `Platforms/Windows/ChannelSlider.Windows.cs`.
+`ApplyOutline` is implemented only for Windows, in `Platforms/Windows/OutlinedSlider.Windows.cs`. It strokes two parts of the WinUI slider template. These parts exist only once the slider is laid out, so for a slider in a menu that is hidden at start it waits for the first `SizeChanged`.
+
+Every slider that can be switched off is an `OutlinedSlider`: the channel position (hidden channel), the cursors (hidden cursor) and the math position (math off). Switched off, it is grey with a thin outline in its own color and stays usable. `SliderColors` defines these colors once. The channel sliders get them through `BoolToChannelColorConverter`, the cursor and math sliders through their styles `OscCursorSlider` and `OscMathSlider`. These styles bind the colors to the slider's own `IsOn` (`RelativeSource Self`), so a slider in XAML only sets `IsOn`. `IsEnabled` is not used, because the WinUI disabled state paints over the colors.
+
+- The two `BoolToSliderColorConverter` instances are declared in `App.xaml` in a merged dictionary between `Colors.xaml` and `Styles.xaml`, because the styles look them up while they load.
+- The project sets `MauiEnableXamlCBindingWithSourceCompilation`, so these bindings with `Source` are compiled like all others.
 
 ### 8.3 ViewModels
 
@@ -1179,6 +1186,14 @@ classDiagram
     class InvertedBoolConverter
     class AcquisitionModeColorConverter
     class BoolToChannelColorConverter
+    class BoolToSliderColorConverter {
+        +Color Color
+    }
+    class SliderColors {
+        <<static>>
+        +float OffOutlineAlpha$
+        +For(string part, bool isOn, Color color)$ Color?
+    }
     class DisplayBorderColorConverter
     class UnitFormat {
         <<static>>
@@ -1205,11 +1220,16 @@ classDiagram
     IValueConverter <|.. BoolToColorConverter
     IValueConverter <|.. InvertedBoolConverter
     IValueConverter <|.. AcquisitionModeColorConverter
+    IValueConverter <|.. BoolToSliderColorConverter
     IMultiValueConverter <|.. BoolToChannelColorConverter
     IMultiValueConverter <|.. DisplayBorderColorConverter
     AcquisitionModeColorConverter ..> AppRes
     BoolToChannelColorConverter ..> AppRes
     BoolToChannelColorConverter ..> ConverterColor
+    BoolToChannelColorConverter ..> SliderColors
+    BoolToSliderColorConverter ..> SliderColors
+    BoolToSliderColorConverter ..> ConverterColor
+    SliderColors ..> AppRes
     DisplayBorderColorConverter ..> AppRes
     DisplayBorderColorConverter ..> ConverterColor
 ```

@@ -2,7 +2,8 @@
 <?xaml-comp compile="true" ?>
 <ResourceDictionary 
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:views="clr-namespace:ohmscilloscope.Views">
 
     <Style TargetType="ActivityIndicator">
         <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource White}}" />
@@ -441,18 +442,28 @@
         <Setter Property="HeightRequest" Value="36" />
     </Style>
 
-    <!-- Cursor position slider -->
-    <Style x:Key="OscCursorSlider" TargetType="Slider">
-        <Setter Property="ThumbColor" Value="{StaticResource OscCursor}" />
-        <Setter Property="MinimumTrackColor" Value="{StaticResource OscCursor}" />
-        <Setter Property="MaximumTrackColor" Value="{StaticResource OscSliderTrackOff}" />
+    <!-- Cursor position slider: own color while on, grey with an outline while off (bind IsOn) -->
+    <Style x:Key="OscCursorSlider" TargetType="views:OutlinedSlider">
+        <Setter Property="ThumbColor"
+                Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource CursorSliderColorConverter}, ConverterParameter=slider-thumb}" />
+        <Setter Property="MinimumTrackColor"
+                Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource CursorSliderColorConverter}, ConverterParameter=slider-value}" />
+        <Setter Property="MaximumTrackColor"
+                Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource CursorSliderColorConverter}, ConverterParameter=slider-track}" />
+        <Setter Property="OutlineColor"
+                Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource CursorSliderColorConverter}, ConverterParameter=slider-outline}" />
     </Style>
 
-    <!-- Math trace position slider -->
-    <Style x:Key="OscMathSlider" TargetType="Slider">
-        <Setter Property="ThumbColor" Value="{StaticResource OscMath}" />
-        <Setter Property="MinimumTrackColor" Value="{StaticResource OscMath}" />
-        <Setter Property="MaximumTrackColor" Value="{StaticResource OscSliderTrackOff}" />
+    <!-- Math trace position slider: own color while on, grey with an outline while off (bind IsOn) -->
+    <Style x:Key="OscMathSlider" TargetType="views:OutlinedSlider">
+        <Setter Property="ThumbColor"
+                Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource MathSliderColorConverter}, ConverterParameter=slider-thumb}" />
+        <Setter Property="MinimumTrackColor"
+                Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource MathSliderColorConverter}, ConverterParameter=slider-value}" />
+        <Setter Property="MaximumTrackColor"
+                Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource MathSliderColorConverter}, ConverterParameter=slider-track}" />
+        <Setter Property="OutlineColor"
+                Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource MathSliderColorConverter}, ConverterParameter=slider-outline}" />
     </Style>
 
     <!-- Name of a readout line (measure and cursor menus) -->

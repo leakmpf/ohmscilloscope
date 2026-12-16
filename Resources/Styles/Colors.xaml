@@ -59,6 +59,9 @@
     <!-- Cursors: violet, apart from the channel, trigger and XY colors -->
     <Color x:Key="OscCursor">#c77dff</Color>
 
+    <!-- Math trace: mint, apart from the channel, trigger, XY and cursor colors -->
+    <Color x:Key="OscMath">#5ef2d0</Color>
+
     <!-- Soft keys under the display: dark bezel keys, the selected one in Accent -->
     <Color x:Key="OscSoftKeyBg">#303030</Color>
     <Color x:Key="OscSoftKeyStroke">#4a4a4a</Color>

@@ -14,10 +14,11 @@ OhmScilloscope shows the signals of the ohmscilloscope hardware, a two-channel o
 8. [Channels](#8-channels)
 9. [Measure](#9-measure)
 10. [Cursor](#10-cursor)
-11. [Gain calibration](#11-gain-calibration)
-12. [Connection](#12-connection)
-13. [Typical measurements](#13-typical-measurements)
-14. [Troubleshooting](#14-troubleshooting)
+11. [Math](#11-math)
+12. [Gain calibration](#12-gain-calibration)
+13. [Connection](#13-connection)
+14. [Typical measurements](#14-typical-measurements)
+15. [Troubleshooting](#15-troubleshooting)
 
 ## 1. Quick start
 
@@ -49,11 +50,11 @@ In X-Y mode the border is grey, or red without data.
 
 - **Dashed line with `T`:** the trigger level.
 - **Triangle at the top:** the horizontal trigger position.
-- **Numbered triangles on the left:** the zero line of each visible channel. If a zero line is outside the display, an arrow at the edge points to it.
+- **Numbered triangles on the left:** the zero line of each visible channel, and with `M` the zero line of the math trace. If a zero line is outside the display, an arrow at the edge points to it.
 
 ### Soft keys
 
-The keys under the display open a menu in the control panel: **Measure**, **Cursor**, **Gain Cal** and **Connection**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
+The keys under the display open a menu in the control panel: **Measure**, **Cursor**, **Math**, **Gain Cal** and **Connection**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
 
 ## 3. Acquisition: RUN, SINGLE, STOP
 
@@ -169,7 +170,19 @@ Press **Cursor** under the display. Two time cursors (X1, X2) and two voltage cu
 - A cursor keeps its place on the screen when you change Time/Div or Volt/Div. Its readout changes instead.
 - Cursors work in Y-T mode only.
 
-## 11. Gain calibration
+## 11. Math
+
+Press **Math** under the display. The math trace combines two channels and is drawn in mint green.
+
+- **Show math trace** switches the trace on or off. It stays on the display after you close the menu.
+- **Badges:** source A on the left, source B on the right. Tap a badge to change its channel. A hidden channel can be a source too, e.g. to show only the difference of two probes.
+- **A + B, A − B, A × B** choose the operation. The formula is shown between the badges.
+- **Scale:** **<** and **>** change the scale in steps of 1-2-5. A sum or difference is in V/div, a product in V²/div.
+- **Position** moves the zero line of the trace. It is marked with `M` on the left. **Center** puts it back in the middle.
+- Voltages are at the converter input, like Volt/Div. They do not include the gain setting.
+- The math trace is shown in Y-T mode only. Measure, cursors and the trigger work on channels, not on the math trace.
+
+## 12. Gain calibration
 
 Component tolerances make every device read its inputs a little too high or too low. Press **Gain Cal** under the display to correct this once per device. Each channel has a factor. The app multiplies every received sample of the channel by it, so the display, the trigger, the cursors and the measurements all use the corrected values.
 
@@ -189,7 +202,7 @@ Component tolerances make every device read its inputs a little too high or too 
 5. Press **Gain Cal** and type the factor for the channel.
 6. Check **Vpp** in the Measure menu again.
 
-## 12. Connection
+## 13. Connection
 
 Press **Connection** under the display to check the WiFi link. The counters are updated once per second.
 
@@ -204,7 +217,7 @@ Press **Connection** under the display to check the WiFi link. The counters are 
 
 All counters except Packets/s count from the start of the app. `—` means that the app has not received anything yet.
 
-## 13. Typical measurements
+## 14. Typical measurements
 
 ### Watch a repeating signal
 
@@ -227,7 +240,7 @@ All counters except Packets/s count from the start of the app. `—` means that 
 3. Switch to **X-Y** and choose the X and Y channels.
 4. Adjust Volt/Div and position of both channels.
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 | Problem | Solution |
 |---|---|
@@ -242,6 +255,6 @@ All counters except Packets/s count from the start of the app. `—` means that 
 | Picture jumps although the border is green | The signal has several matching edges per period. Use **Holdoff**. |
 | Flat line, or no line | Check that the channel is visible. Reduce Volt/Div and check the zero line marker. |
 | Gain or coupling changes nothing | Press **RECONFIG**. |
-| Amplitudes are a few percent off | Calibrate the channel, see [Gain calibration](#11-gain-calibration). |
+| Amplitudes are a few percent off | Calibrate the channel, see [Gain calibration](#12-gain-calibration). |
 | Calibration is lost after a restart | The app could not write `calibration.json`. It shows a message in that case. Check the free space of the device. |
 | A curve appears without a connected probe | The firmware was built with its signal simulator. See the [Developer Guide](DEVELOPER_GUIDE.md#test-without-the-analog-board). |

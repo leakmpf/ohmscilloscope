@@ -15,6 +15,13 @@ public class ChannelData
     public int ChannelCount { get; }
     public int RateHz { get; set; }
 
+    /// <summary>
+    /// The math trace, computed from two channels (see <see cref="MathOperation"/>). Unlike the
+    /// channels it is in volts, or square volts for a product, because it is not an ADC reading.
+    /// Empty while math is off.
+    /// </summary>
+    public float[] MathSamples { get; set; } = [];
+
     public ChannelData(int channelCount)
     {
         ChannelCount = channelCount;

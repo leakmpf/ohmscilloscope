@@ -80,7 +80,7 @@ flowchart TB
         ViewModels["ViewModels<br/>OscilloscopeViewModel, ChannelViewModel,<br/>CursorViewModel, MeasureViewModel"]
     end
     subgraph service["Service layer"]
-        Services["Services<br/>UDP, acquisition engine,<br/>measurements, calibration, dialogs"]
+        Services["Services<br/>UDP, acquisition engine,<br/>measurements, math, calibration, dialogs"]
     end
     Models["Models<br/>plain data"]
     Helpers["Helpers<br/>UnitFormat, DisplayWindow, ErrorLogger, AppRes"]
@@ -101,7 +101,7 @@ flowchart TB
 | Folder | Content | Rule |
 |---|---|---|
 | `Models/` | Enums, records and simple data classes | No UI, no logic |
-| `Services/` | Network, trigger, measurements, calibration file, dialogs | Knows neither ViewModels nor Views |
+| `Services/` | Network, trigger, measurements, math trace, calibration file, dialogs | Knows neither ViewModels nor Views |
 | `ViewModels/` | State and commands | Never colors, never a `Page` |
 | `Views/` | XAML with minimal code-behind | Only wiring |
 | `Converters/` | Turns state into colors | Registered in `App.xaml` |
@@ -443,6 +443,7 @@ Where each setting goes:
 | Gain, coupling | | | ✓ with RECONFIG |
 | Gain correction | | | |
 | Cursor positions | ✓ | | |
+| Math operation, sources, scale, position | ✓ | | |
 | Cursor and measure source | | | |
 
 The cursor and measure sources only change readouts in the control panel. The gain correction goes to `OscilloscopeUdpService` and acts on the samples before the engine sees them, see [Gain calibration](#gain-calibration).
@@ -519,14 +520,15 @@ flowchart LR
 
 Every path point is a native call on Android. With more than two samples per pixel column, `TraceDecimator` therefore keeps only the minimum and maximum of each column, so that short peaks stay visible. The X-Y trace is limited to 8000 points.
 
-### Soft keys, measure and cursor menus
+### Soft keys, measure, cursor and math menus
 
-The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure`, `Cursor`, `Calibration` or `Connection`. Pressing the key of the open menu returns to `Main`. The `Connection` menu shows the receive counters that `OscilloscopeUdpService.StatsUpdated` publishes once per second.
+The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure`, `Cursor`, `Math`, `Calibration` or `Connection`. Pressing the key of the open menu returns to `Main`. The `Connection` menu shows the receive counters that `OscilloscopeUdpService.StatsUpdated` publishes once per second.
 
 - **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
 - **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the ADC (`sample × ChannelData.ReferenceVolts`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 16 LSB peak-to-peak; frequency needs two rising edges on screen.
 - **`CursorViewModel`** keeps the cursor positions in screen divisions. X readouts are times relative to H-Pos, Y readouts are `(position − channel offset) × Volt/Div` of the source channel. The cursors are drawn only while the cursor menu is open.
-- Both menus work in Y-T mode only. Both sources can only be visible channels (`ChannelSourceViewModel`).
+- **`MathViewModel`** computes the math trace with `WaveformMath.Compute()` into `ChannelData.MathSamples`. Unlike the channels these samples are in volts (V² for a product), so the drawable scales them only by the math scale (`DisplaySettings.MathUnitsPerDiv`). The trace is computed again for each new capture (`OscilloscopeViewModel.LoadAcquisitionResult`) and when operation, source or the on/off switch change. Scale and position only redraw. The buffer is reused while its length stays the same, and nothing is computed while math is off. Any channel can be a source, also a hidden one. Unlike the cursors, the trace stays on screen after the menu closes.
+- Measure and cursor menus work in Y-T mode only. Both sources can only be visible channels (`ChannelSourceViewModel`).
 - `OscilloscopeViewModel.Invalidate()` refreshes both readouts together with each redraw. The measurement runs only while its menu is open, because it runs on the main thread.
 
 ### Gain calibration
@@ -593,6 +595,7 @@ classDiagram
     OscilloscopeViewModel *-- "2" ChannelViewModel
     OscilloscopeViewModel *-- CursorViewModel
     OscilloscopeViewModel *-- MeasureViewModel
+    OscilloscopeViewModel *-- MathViewModel
     OscilloscopeViewModel *-- ChannelData
     OscilloscopeViewModel *-- DisplaySettings
     OscilloscopeViewModel --> IDialogService
@@ -606,6 +609,7 @@ classDiagram
     AcquisitionEngine --> ITriggerDetector
     AcquisitionEngine ..> AcquisitionResult : raises
     MeasureViewModel ..> WaveformMeasurement : uses
+    MathViewModel ..> WaveformMath : uses
 ```
 
 ### 8.2 App and views
@@ -680,6 +684,7 @@ classDiagram
         +string CalibrationFilePath
         +CursorViewModel Cursors
         +MeasureViewModel Measurements
+        +MathViewModel MathTrace
         +MeasurementReadout[] ConnectionReadouts
         +DisplayMode DisplayMode
         +int XChannelIndex
@@ -776,6 +781,26 @@ classDiagram
         +MeasurementReadout[] TimeReadouts
         +Refresh()
     }
+    class MathViewModel {
+        +double OffsetMinimumDiv$
+        +double OffsetMaximumDiv$
+        +bool IsEnabled
+        +MathOperation Operation
+        +int SourceAIndex
+        +int SourceBIndex
+        +ChannelViewModel SourceA
+        +ChannelViewModel SourceB
+        +int ScaleIndex
+        +float OffsetDiv
+        +ToggleEnabledCommand
+        +SetOperationCommand
+        +CycleSourceACommand
+        +CycleSourceBCommand
+        +IncreaseScaleCommand
+        +DecreaseScaleCommand
+        +ResetOffsetCommand
+        +Recompute()
+    }
     class MeasurementReadout {
         +string Name
         +string ValueText
@@ -784,11 +809,13 @@ classDiagram
     ObservableObject <|-- ChannelViewModel
     ObservableObject <|-- ChannelSourceViewModel
     ObservableObject <|-- MeasurementReadout
+    ObservableObject <|-- MathViewModel
     ChannelSourceViewModel <|-- CursorViewModel
     ChannelSourceViewModel <|-- MeasureViewModel
     OscilloscopeViewModel *-- "2" ChannelViewModel : Channels
     OscilloscopeViewModel *-- CursorViewModel : Cursors
     OscilloscopeViewModel *-- MeasureViewModel : Measurements
+    OscilloscopeViewModel *-- MathViewModel : MathTrace
     MeasureViewModel *-- "12" MeasurementReadout
     OscilloscopeViewModel *-- "6" MeasurementReadout : ConnectionReadouts
     OscilloscopeViewModel --> IDialogService
@@ -797,7 +824,7 @@ classDiagram
     OscilloscopeViewModel --> AcquisitionEngine
 ```
 
-Not shown: properties that only derive a text or flag for the view, such as `TimeDivText`, `IsYTMode`, `IsCursorPanelActive` or `CanIncreaseHoldoff`, the readout texts of `CursorViewModel` and the state of the tap-to-edit fields.
+Not shown: properties that only derive a text or flag for the view, such as `TimeDivText`, `IsYTMode`, `IsCursorPanelActive` or `CanIncreaseHoldoff`, the readout texts of `CursorViewModel`, `Expression` and `ScaleText` of `MathViewModel` and the state of the tap-to-edit fields.
 
 ### 8.4 Services: receiving and configuration
 
@@ -889,6 +916,10 @@ classDiagram
         <<static>>
         +Measure(ReadOnlySpan~float~ samples, int sampleRateHz)$ MeasurementResult?
     }
+    class WaveformMath {
+        <<static>>
+        +Compute(MathOperation operation, ReadOnlySpan~float~ sourceA, ReadOnlySpan~float~ sourceB, Span~float~ result)$
+    }
     class AcquisitionPhase {
         <<enumeration>>
         PreFilling
@@ -929,6 +960,7 @@ classDiagram
     AcquisitionEngine ..> ReceivedFrame : consumes
     AcquisitionEngine ..> AcquisitionResult : creates
     WaveformMeasurement ..> MeasurementResult : creates
+    WaveformMath --> MathOperation
     CalibrationStore ..> GainCalibration : reads, writes
 ```
 
@@ -959,6 +991,7 @@ classDiagram
         +float ReferenceVolts$
         +int ChannelCount
         +int RateHz
+        +float[] MathSamples
         +this[int channel] float[]
     }
     class DisplaySettings {
@@ -982,6 +1015,9 @@ classDiagram
         +float CursorX2Div
         +float CursorY1Div
         +float CursorY2Div
+        +bool ShowMath
+        +float MathUnitsPerDiv
+        +float MathOffsetDiv
     }
     class MeasurementResult {
         <<record>>
@@ -1006,8 +1042,15 @@ classDiagram
         Main
         Measure
         Cursor
+        Math
         Calibration
         Connection
+    }
+    class MathOperation {
+        <<enumeration>>
+        Add
+        Subtract
+        Multiply
     }
     class AcquisitionDisplayState {
         <<enumeration>>
@@ -1067,11 +1110,12 @@ classDiagram
         +OscilloscopeDrawable(ChannelData data, DisplaySettings display)
         +Draw(ICanvas canvas, RectF dirtyRect)
         -DrawGrid(...)
-        -DrawChannel(...)
+        -DrawTrace(...)
         -DrawTriggerLine(...)
         -DrawTriggerPositionMarker(...)
         -DrawCursors(...)
         -DrawZeroMarkers(...)
+        -DrawZeroMarker(...)$
         -DrawXYGrid(...)
         -DrawXYTrace(...)
     }
@@ -1105,6 +1149,7 @@ classDiagram
         +FormatTimeDiv(float seconds)$ string
         +FormatHoldoff(float seconds)$ string
         +FormatVoltDiv(float volts)$ string
+        +FormatSquareVoltDiv(float squareVolts)$ string
         +FormatSi(double value, string unit)$ string
         +FormatPercent(double percent)$ string
         +FormatFactor(float factor)$ string
@@ -1227,6 +1272,8 @@ Changing `ChannelCount` is not enough. Two channels are fixed in the frame layou
 - **Some losses inside the device are invisible.** If the device drops a DMA block because its queue or ring buffer is full, it only counts this (`dma_queue_drops`, `ring_overflow_count`). The stream then contains a gap without a discontinuity flag.
 - **Short dropout after a quick device restart.** If the device restarts before it has sent 1000 frames, the app treats the new frames as late until they pass the last known `frame_id`. This takes less than a second.
 - **Measurements run on the main thread.** At slow time bases the screen holds millions of samples. With the measure menu open, every new capture and every change of Time/Div or H-Pos measures all of them again.
+- **The math trace is computed on the main thread.** While math is on, every new capture computes it over the whole capture buffer, not only the visible part. At 1 s/div these are 4 million samples per capture.
+- **No measurements, cursors or trigger on the math trace.** Their sources are channels only.
 - **One gain correction per channel.** The factor is the same for all ten gain steps. If the error of the analog path depends on the gain step, the correction is exact only at the step it was calibrated at. There is also no offset correction.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.
 - **`python_helper/config_test.py` in the firmware repository is outdated.** It expects the old frame magic `0xADCD0003`, so its stream monitor sees no frames. It also offers the 50 Ω modes that the device rejects. `udp_reader.py` is up to date.

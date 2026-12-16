@@ -50,12 +50,18 @@
                         BackgroundColor="{Binding IsCursorPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
                 <Button Grid.Column="2"
+                        Text="Math"
+                        Command="{Binding TogglePanelCommand}"
+                        CommandParameter="{x:Static models:ControlPanel.Math}"
+                        BackgroundColor="{Binding IsMathPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
+                        Style="{StaticResource OscSoftKey}"/>
+                <Button Grid.Column="3"
                         Text="Gain Cal"
                         Command="{Binding TogglePanelCommand}"
                         CommandParameter="{x:Static models:ControlPanel.Calibration}"
                         BackgroundColor="{Binding IsCalibrationPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
-                <Button Grid.Column="3"
+                <Button Grid.Column="4"
                         Text="Connection"
                         Command="{Binding TogglePanelCommand}"
                         CommandParameter="{x:Static models:ControlPanel.Connection}"
@@ -669,6 +675,101 @@
                                     </Grid>
                                 </Border>
                             </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+
+                    <!-- Math menu: a trace computed from two channels. It stays on screen after the
+                         menu closes, until it is switched off. -->
+                    <VerticalStackLayout Spacing="10" IsVisible="{Binding IsMathPanelActive}">
+                        <Label Text="Math" Style="{StaticResource OscSectionLabel}"/>
+                        <Label Text="The math trace is shown in Y-T mode."
+                               IsVisible="{Binding IsXYMode}"
+                               Style="{StaticResource OscHintLabel}"/>
+
+                        <VerticalStackLayout Spacing="10"
+                                             x:DataType="vm:MathViewModel"
+                                             BindingContext="{Binding MathTrace}">
+                            <Button Text="Show math trace"
+                                    Command="{Binding ToggleEnabledCommand}"
+                                    BackgroundColor="{Binding IsEnabled, Converter={StaticResource ActiveButtonColorConverter}}"
+                                    Style="{StaticResource OscToggleButton}"/>
+
+                            <!-- Function: sources A (left) and B (right), then the operation. Tap a badge to change its channel. -->
+                            <Label Text="Function" Style="{StaticResource OscSectionLabel}"/>
+                            <Border Style="{StaticResource OscChannelGroupBorder}">
+                                <VerticalStackLayout Spacing="8">
+                                    <Grid ColumnDefinitions="50,*,50" ColumnSpacing="8" HeightRequest="50">
+                                        <views:ChannelBadge Channel="{Binding SourceA}"
+                                                            Command="{Binding CycleSourceACommand}"/>
+                                        <Label Grid.Column="1"
+                                               Text="{Binding Expression}"
+                                               TextColor="{StaticResource OscMath}"
+                                               FontAttributes="Bold"
+                                               Style="{StaticResource OscValueLabel}"
+                                               VerticalOptions="Center"/>
+                                        <views:ChannelBadge Grid.Column="2"
+                                                            Channel="{Binding SourceB}"
+                                                            Command="{Binding CycleSourceBCommand}"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="5">
+                                        <Button Text="A + B"
+                                                Command="{Binding SetOperationCommand}"
+                                                CommandParameter="{x:Static models:MathOperation.Add}"
+                                                BackgroundColor="{Binding IsAddActive, Converter={StaticResource ActiveButtonColorConverter}}"
+                                                Padding="0"
+                                                Style="{StaticResource OscToggleButton}"/>
+                                        <Button Grid.Column="1"
+                                                Text="A − B"
+                                                Command="{Binding SetOperationCommand}"
+                                                CommandParameter="{x:Static models:MathOperation.Subtract}"
+                                                BackgroundColor="{Binding IsSubtractActive, Converter={StaticResource ActiveButtonColorConverter}}"
+                                                Padding="0"
+                                                Style="{StaticResource OscToggleButton}"/>
+                                        <Button Grid.Column="2"
+                                                Text="A × B"
+                                                Command="{Binding SetOperationCommand}"
+                                                CommandParameter="{x:Static models:MathOperation.Multiply}"
+                                                BackgroundColor="{Binding IsMultiplyActive, Converter={StaticResource ActiveButtonColorConverter}}"
+                                                Padding="0"
+                                                Style="{StaticResource OscToggleButton}"/>
+                                    </Grid>
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <!-- Scale: V/div, or V²/div for a product -->
+                            <Label Text="Scale" Style="{StaticResource OscSectionLabel}"/>
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                                <Button Text="&lt;"
+                                        Command="{Binding DecreaseScaleCommand}"
+                                        BackgroundColor="{Binding CanDecreaseScale, Converter={StaticResource ActiveButtonColorConverter}}"
+                                        Style="{StaticResource OscToggleButton}"
+                                        WidthRequest="44"/>
+                                <Label Grid.Column="1"
+                                       Text="{Binding ScaleText}"
+                                       Style="{StaticResource OscValueLabel}"
+                                       VerticalOptions="Center"/>
+                                <Button Grid.Column="2"
+                                        Text="&gt;"
+                                        Command="{Binding IncreaseScaleCommand}"
+                                        BackgroundColor="{Binding CanIncreaseScale, Converter={StaticResource ActiveButtonColorConverter}}"
+                                        Style="{StaticResource OscToggleButton}"
+                                        WidthRequest="44"/>
+                            </Grid>
+
+                            <!-- Position of the math zero line ("M" marker); the button centers it -->
+                            <Label Text="Position" Style="{StaticResource OscSectionLabel}"/>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <Slider Minimum="{x:Static vm:MathViewModel.OffsetMinimumDiv}"
+                                        Maximum="{x:Static vm:MathViewModel.OffsetMaximumDiv}"
+                                        Value="{Binding OffsetDiv, Mode=TwoWay}"
+                                        VerticalOptions="Center"
+                                        Style="{StaticResource OscMathSlider}"/>
+                                <Button Grid.Column="1"
+                                        Text="Center"
+                                        Command="{Binding ResetOffsetCommand}"
+                                        BackgroundColor="{StaticResource OscControlBg}"
+                                        Style="{StaticResource OscToggleButton}"/>
+                            </Grid>
                         </VerticalStackLayout>
                     </VerticalStackLayout>
 

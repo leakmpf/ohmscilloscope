@@ -25,6 +25,7 @@ public class OscilloscopeDrawable : IDrawable
     private readonly Color   _xyTraceColor;
     private readonly Color   _triggerColor;
     private readonly Color   _cursorColor;
+    private readonly Color   _mathColor;
     private readonly Color[] _channelColors;
 
     /// <summary>Upper limit for the XY trace; the path gets too slow to draw beyond this.</summary>
@@ -43,6 +44,12 @@ public class OscilloscopeDrawable : IDrawable
     private const float CursorLabelHeight = 14f;
     private const float CursorLabelInset  = 40f;
 
+    /// <summary>Label of the math trace's zero line marker.</summary>
+    private const string MathLabel = "M";
+
+    // Labels of the channels' zero line markers, built once instead of per frame.
+    private readonly string[] _channelLabels;
+
     // Scratch buffer for the decimated trace, reused between frames.
     private int[] _selectedIndices = [];
 
@@ -59,7 +66,9 @@ public class OscilloscopeDrawable : IDrawable
         _xyTraceColor      = AppRes.Color("OscXYTrace");
         _triggerColor      = AppRes.Color("OscTrigger");
         _cursorColor       = AppRes.Color("OscCursor");
+        _mathColor         = AppRes.Color("OscMath");
         _channelColors     = Enumerable.Range(0, data.ChannelCount).Select(AppRes.ChannelColor).ToArray();
+        _channelLabels     = Enumerable.Range(1, data.ChannelCount).Select(number => number.ToString()).ToArray();
     }
 
     public void Draw(ICanvas canvas, RectF dirtyRect)
@@ -80,9 +89,16 @@ public class OscilloscopeDrawable : IDrawable
 
         for (int i = 0; i < _data.ChannelCount; i++)
         {
+            // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
             if (_display.ChannelVisible[i] && _data[i].Length > 0)
-                DrawChannel(canvas, dirtyRect, _data[i], _channelColors[i], i);
+                DrawTrace(canvas, dirtyRect, _data[i], _channelColors[i],
+                          VRef / _display.ChannelVoltScale[i], _display.ChannelOffset[i]);
         }
+
+        // Math samples are already in volts (or V²): only the math scale applies.
+        if (_display.ShowMath && _data.MathSamples.Length > 0)
+            DrawTrace(canvas, dirtyRect, _data.MathSamples, _mathColor,
+                      1f / _display.MathUnitsPerDiv, _display.MathOffsetDiv);
 
         DrawCursors(canvas, dirtyRect);
         DrawZeroMarkers(canvas, dirtyRect);
@@ -229,7 +245,11 @@ public class OscilloscopeDrawable : IDrawable
             HorizontalAlignment.Center, VerticalAlignment.Center);
     }
 
-    private void DrawChannel(ICanvas canvas, RectF rect, float[] samples, Color color, int channelIndex)
+    /// <summary>Draws one Y-T trace.</summary>
+    /// <param name="divPerUnit">Divisions per sample unit, i.e. the vertical scale.</param>
+    /// <param name="offsetDiv">Position of the trace's zero line in divisions from the center.</param>
+    private void DrawTrace(ICanvas canvas, RectF rect, float[] samples, Color color,
+                           float divPerUnit, float offsetDiv)
     {
         int rate = _data.RateHz;
         if (rate <= 0)
@@ -239,14 +259,12 @@ public class OscilloscopeDrawable : IDrawable
         canvas.StrokeSize = 2;
 
         var path = new PathF();
-        float centerY = rect.Top + rect.Height / 2;
-        float channelOffset = OffsetPixels(channelIndex, rect.Height);
+        float centerY       = rect.Top + rect.Height / 2;
+        float offsetPx      = offsetDiv * rect.Height / GridDivisions;
+        float pixelsPerUnit = divPerUnit * rect.Height / GridDivisions;
 
         // The same window the measurements use.
         var (startIndex, visibleSamples) = DisplayWindow.Visible(samples.Length, rate, _display);
-
-        // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
-        float voltScale = VRef / _display.ChannelVoltScale[channelIndex];
 
         // In triggered mode, shift the waveform right by the sub-sample offset so the
         // interpolated threshold crossing lands exactly on the H-Pos grid line rather than
@@ -270,7 +288,7 @@ public class OscilloscopeDrawable : IDrawable
             int   i = decimate ? _selectedIndices[p] : p;   // relative to startIndex
             float t = (i + subSampleShift) / (visibleSamples > 1 ? visibleSamples - 1 : 1);
             float x = rect.Left + t * rect.Width;
-            float y = centerY - (samples[startIndex + i] * voltScale * rect.Height / GridDivisions) - channelOffset;
+            float y = centerY - samples[startIndex + i] * pixelsPerUnit - offsetPx;
             y = Math.Clamp(y, rect.Top, rect.Bottom);
 
             if (p == 0)
@@ -343,69 +361,78 @@ public class OscilloscopeDrawable : IDrawable
     }
 
     /// <summary>
-    /// Marks each visible channel's zero line at the left edge with a triangle and the channel number.
-    /// A zero line above or below the display shows as an arrow at that edge.
+    /// Marks each visible channel's zero line at the left edge with a triangle and the channel number,
+    /// and the math trace's with "M". A zero line above or below the display shows as an arrow at that edge.
     /// </summary>
     private void DrawZeroMarkers(ICanvas canvas, RectF rect)
     {
-        const float slotWidth = 2 * MarkerHalfWidth + 12f;   // marker plus channel number
-        float halfLength = MarkerLength / 2;
-        float centerY    = rect.Top + rect.Height / 2;
-
-        Span<float> placedY = stackalloc float[_data.ChannelCount];
+        Span<float> placedY = stackalloc float[_data.ChannelCount + 1];
         int placed = 0;
 
         canvas.FontSize = 10;
         for (int channelIndex = 0; channelIndex < _data.ChannelCount; channelIndex++)
         {
-            if (!_display.ChannelVisible[channelIndex])
-                continue;
-
-            float zeroY   = centerY - OffsetPixels(channelIndex, rect.Height);
-            bool  isAbove = zeroY < rect.Top;
-            bool  isBelow = zeroY > rect.Bottom;
-            float y = isAbove ? rect.Top + halfLength
-                    : isBelow ? rect.Bottom - halfLength
-                    : zeroY;
-
-            // Markers at about the same height sit side by side, so every number stays readable.
-            float left = rect.Left;
-            for (int other = 0; other < placed; other++)
-            {
-                if (MathF.Abs(placedY[other] - y) < 2 * MarkerHalfWidth)
-                    left += slotWidth;
-            }
-            placedY[placed++] = y;
-
-            var path = new PathF();
-            if (isAbove)        // arrow up at the top edge
-            {
-                path.MoveTo(left + MarkerHalfWidth,     y - halfLength);
-                path.LineTo(left + 2 * MarkerHalfWidth, y + halfLength);
-                path.LineTo(left,                       y + halfLength);
-            }
-            else if (isBelow)   // arrow down at the bottom edge
-            {
-                path.MoveTo(left,                       y - halfLength);
-                path.LineTo(left + 2 * MarkerHalfWidth, y - halfLength);
-                path.LineTo(left + MarkerHalfWidth,     y + halfLength);
-            }
-            else                // pointing right at the zero line
-            {
-                path.MoveTo(left,                y - MarkerHalfWidth);
-                path.LineTo(left + MarkerLength, y);
-                path.LineTo(left,                y + MarkerHalfWidth);
-            }
-            path.Close();
-
-            Color color = _channelColors[channelIndex];
-            canvas.FillColor = color;
-            canvas.FillPath(path);
-
-            canvas.FontColor = color;
-            canvas.DrawString((channelIndex + 1).ToString(), left + 2 * MarkerHalfWidth, y - 7, 12, 14,
-                HorizontalAlignment.Center, VerticalAlignment.Center);
+            if (_display.ChannelVisible[channelIndex])
+                DrawZeroMarker(canvas, rect, _display.ChannelOffset[channelIndex], _channelColors[channelIndex],
+                               _channelLabels[channelIndex], placedY, ref placed);
         }
+
+        if (_display.ShowMath)
+            DrawZeroMarker(canvas, rect, _display.MathOffsetDiv, _mathColor, MathLabel, placedY, ref placed);
+    }
+
+    /// <summary>One zero line marker. Markers at about the same height sit side by side.</summary>
+    /// <param name="placedY">Heights of the markers drawn so far; this one is added.</param>
+    private static void DrawZeroMarker(ICanvas canvas, RectF rect, float offsetDiv, Color color, string label,
+                                       Span<float> placedY, ref int placed)
+    {
+        const float slotWidth = 2 * MarkerHalfWidth + 12f;   // marker plus label
+        float halfLength = MarkerLength / 2;
+        float centerY    = rect.Top + rect.Height / 2;
+
+        float zeroY   = centerY - offsetDiv * rect.Height / GridDivisions;
+        bool  isAbove = zeroY < rect.Top;
+        bool  isBelow = zeroY > rect.Bottom;
+        float y = isAbove ? rect.Top + halfLength
+                : isBelow ? rect.Bottom - halfLength
+                : zeroY;
+
+        // Markers at about the same height sit side by side, so every label stays readable.
+        float left = rect.Left;
+        for (int other = 0; other < placed; other++)
+        {
+            if (MathF.Abs(placedY[other] - y) < 2 * MarkerHalfWidth)
+                left += slotWidth;
+        }
+        placedY[placed++] = y;
+
+        var path = new PathF();
+        if (isAbove)        // arrow up at the top edge
+        {
+            path.MoveTo(left + MarkerHalfWidth,     y - halfLength);
+            path.LineTo(left + 2 * MarkerHalfWidth, y + halfLength);
+            path.LineTo(left,                       y + halfLength);
+        }
+        else if (isBelow)   // arrow down at the bottom edge
+        {
+            path.MoveTo(left,                       y - halfLength);
+            path.LineTo(left + 2 * MarkerHalfWidth, y - halfLength);
+            path.LineTo(left + MarkerHalfWidth,     y + halfLength);
+        }
+        else                // pointing right at the zero line
+        {
+            path.MoveTo(left,                y - MarkerHalfWidth);
+            path.LineTo(left + MarkerLength, y);
+            path.LineTo(left,                y + MarkerHalfWidth);
+        }
+        path.Close();
+
+        canvas.FillColor = color;
+        canvas.FillPath(path);
+
+        canvas.FontColor = color;
+        canvas.DrawString(label, left + 2 * MarkerHalfWidth, y - 7, 12, 14,
+            HorizontalAlignment.Center, VerticalAlignment.Center);
     }
 
     /// <summary>A channel's position offset (in divisions) in pixels, for a display side of this size.</summary>

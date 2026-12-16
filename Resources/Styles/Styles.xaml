@@ -448,6 +448,13 @@
         <Setter Property="MaximumTrackColor" Value="{StaticResource OscSliderTrackOff}" />
     </Style>
 
+    <!-- Math trace position slider -->
+    <Style x:Key="OscMathSlider" TargetType="Slider">
+        <Setter Property="ThumbColor" Value="{StaticResource OscMath}" />
+        <Setter Property="MinimumTrackColor" Value="{StaticResource OscMath}" />
+        <Setter Property="MaximumTrackColor" Value="{StaticResource OscSliderTrackOff}" />
+    </Style>
+
     <!-- Name of a readout line (measure and cursor menus) -->
     <Style x:Key="OscReadoutName" TargetType="Label">
         <Setter Property="TextColor" Value="{StaticResource OscControlText}" />

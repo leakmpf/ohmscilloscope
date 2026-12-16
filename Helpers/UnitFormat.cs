@@ -97,6 +97,12 @@ public static class UnitFormat
             : $"{volts.ToString("0.0", Invariant)}V/div";
     }
 
+    /// <summary>
+    /// Scale of a product trace, e.g. "0.5V²/div". No SI prefix: "500mV²" would read as (mV)².
+    /// </summary>
+    public static string FormatSquareVoltDiv(float squareVolts) =>
+        $"{squareVolts.ToString("0.##", Invariant)}V²/div";
+
     /// <summary>Gain correction factor with three decimals, e.g. "×1.000", "×0.985".</summary>
     public static string FormatFactor(float factor) => $"×{factor.ToString("0.000", Invariant)}";
 

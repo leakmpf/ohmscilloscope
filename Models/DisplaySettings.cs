@@ -46,6 +46,12 @@ public class DisplaySettings
     public float CursorY1Div { get; set; }
     public float CursorY2Div { get; set; }
 
+    // Math trace (see ChannelData.MathSamples), drawn in Y-T mode while it is switched on.
+    // The scale is in V/div, or V²/div for a product; the offset in divisions from the center.
+    public bool ShowMath { get; set; }
+    public float MathUnitsPerDiv { get; set; } = 1f;
+    public float MathOffsetDiv { get; set; }
+
     public DisplaySettings(int channelCount)
     {
         ChannelVisible   = new bool[channelCount];

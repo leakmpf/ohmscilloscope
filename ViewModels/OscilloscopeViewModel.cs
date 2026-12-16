@@ -84,6 +84,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsMainPanelActive))]
     [NotifyPropertyChangedFor(nameof(IsMeasurePanelActive))]
     [NotifyPropertyChangedFor(nameof(IsCursorPanelActive))]
+    [NotifyPropertyChangedFor(nameof(IsMathPanelActive))]
     [NotifyPropertyChangedFor(nameof(IsCalibrationPanelActive))]
     [NotifyPropertyChangedFor(nameof(IsConnectionPanelActive))]
     private ControlPanel activePanel = ControlPanel.Main;
@@ -157,11 +158,13 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     public CursorViewModel Cursors { get; }
     public MeasureViewModel Measurements { get; }
+    public MathViewModel MathTrace { get; }
 
     // One menu at a time: drives the visibility of the menus and the soft key colors.
     public bool IsMainPanelActive        => ActivePanel == ControlPanel.Main;
     public bool IsMeasurePanelActive     => ActivePanel == ControlPanel.Measure;
     public bool IsCursorPanelActive      => ActivePanel == ControlPanel.Cursor;
+    public bool IsMathPanelActive        => ActivePanel == ControlPanel.Math;
     public bool IsCalibrationPanelActive => ActivePanel == ControlPanel.Calibration;
     public bool IsConnectionPanelActive  => ActivePanel == ControlPanel.Connection;
 
@@ -245,6 +248,7 @@ public partial class OscilloscopeViewModel : ObservableObject
 
         Cursors      = new(Display, Channels, () => DisplayInvalidated?.Invoke());
         Measurements = new(Data, Display, Channels);
+        MathTrace    = new(Data, Display, Channels, () => DisplayInvalidated?.Invoke());
 
         // Initial display values
         Display.TimeDivSeconds       = TimeDivSeconds;
@@ -700,6 +704,7 @@ public partial class OscilloscopeViewModel : ObservableObject
         Display.DisplayFromEnd         = result.DisplayFromEnd;
         Display.TriggerPointIndex      = result.TriggerPointIndex;
         Display.TriggerSubSampleOffset = result.TriggerSubSampleOffset;
+        MathTrace.Recompute();
         Invalidate();
     }
 

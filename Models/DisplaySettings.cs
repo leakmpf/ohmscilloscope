@@ -37,10 +37,12 @@ public class DisplaySettings
     public float[] ChannelOffset { get; }
     public float[] ChannelVoltScale { get; }
 
-    // Cursors, drawn in Y-T mode while the cursor menu is open. X in divisions from the
+    // Cursors, drawn in Y-T mode, each switched on separately. X in divisions from the
     // left edge (0–10), Y in divisions from the center (±5).
-    public bool ShowCursorX { get; set; }
-    public bool ShowCursorY { get; set; }
+    public bool ShowCursorX1 { get; set; }
+    public bool ShowCursorX2 { get; set; }
+    public bool ShowCursorY1 { get; set; }
+    public bool ShowCursorY2 { get; set; }
     public float CursorX1Div { get; set; }
     public float CursorX2Div { get; set; }
     public float CursorY1Div { get; set; }

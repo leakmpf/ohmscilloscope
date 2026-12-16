@@ -278,7 +278,6 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     partial void OnActivePanelChanged(ControlPanel value)
     {
-        Cursors.IsActive      = value == ControlPanel.Cursor;
         Measurements.IsActive = value == ControlPanel.Measure;
     }
 

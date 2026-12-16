@@ -161,10 +161,12 @@ Press **Measure** under the display. The control panel shows automatic measureme
 
 ## 10. Cursor
 
-Press **Cursor** under the display. Two time cursors (X1, X2) and two voltage cursors (Y1, Y2) appear as dashed violet lines. They are shown only while this menu is open.
+Press **Cursor** under the display. It offers two time cursors (X1, X2) and two voltage cursors (Y1, Y2). They are drawn as dashed violet lines. All cursors are hidden when the app starts.
 
-- **X** and **Y** switch the time and the voltage cursors on or off.
-- **Sliders** move each cursor across the display.
+- **X1, X2, Y1, Y2** buttons show or hide each cursor separately. A shown cursor's button is violet.
+- A shown cursor stays on the display after you close the menu or open another one.
+- **Sliders** move each cursor across the display. The slider of a hidden cursor is locked.
+- A hidden cursor shows `—`. **ΔX**, **1/ΔX** and **ΔY** need both cursors of the pair.
 - **X1, X2** show the time relative to the trigger position (H-Pos). **ΔX** is the difference, **1/ΔX** the matching frequency.
 - **Y1, Y2** show the voltage of the source channel at that height. **ΔY** is the difference. Tap the channel badge to change the source.
 - A cursor keeps its place on the screen when you change Time/Div or Volt/Div. Its readout changes instead.

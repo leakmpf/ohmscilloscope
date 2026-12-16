@@ -532,8 +532,8 @@ The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`Contro
 
 - **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
 - **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the ADC (`sample × ChannelData.ReferenceVolts`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 16 LSB peak-to-peak; frequency needs two rising edges on screen.
-- **`CursorViewModel`** keeps the cursor positions in screen divisions. X readouts are times relative to H-Pos, Y readouts are `(position − channel offset) × Volt/Div` of the source channel. The cursors are drawn only while the cursor menu is open.
-- **`MathViewModel`** computes the math trace with `WaveformMath.Compute()` into `ChannelData.MathSamples`. Unlike the channels these samples are in volts (V² for a product), so the drawable scales them only by the math scale (`DisplaySettings.MathUnitsPerDiv`). The trace is computed again for each new capture (`OscilloscopeViewModel.LoadAcquisitionResult`) and when operation, source or the on/off switch change. Scale and position only redraw. The buffer is reused while its length stays the same, and nothing is computed while math is off. Any channel can be a source, also a hidden one. Unlike the cursors, the trace stays on screen after the menu closes.
+- **`CursorViewModel`** keeps the cursor positions in screen divisions. X readouts are times relative to H-Pos, Y readouts are `(position − channel offset) × Volt/Div` of the source channel. Each cursor has its own switch (`IsX1Visible` … `IsY2Visible`, all off at start) and stays on screen when the menu closes, so the drawable reads one `ShowCursor…` flag per cursor. A hidden cursor has no readout; a difference needs both cursors of its pair.
+- **`MathViewModel`** computes the math trace with `WaveformMath.Compute()` into `ChannelData.MathSamples`. Unlike the channels these samples are in volts (V² for a product), so the drawable scales them only by the math scale (`DisplaySettings.MathUnitsPerDiv`). The trace is computed again for each new capture (`OscilloscopeViewModel.LoadAcquisitionResult`) and when operation, source or the on/off switch change. Scale and position only redraw. The buffer is reused while its length stays the same, and nothing is computed while math is off. Any channel can be a source, also a hidden one. Like the cursors, the trace stays on screen after the menu closes.
 - Measure and cursor menus work in Y-T mode only. Both sources can only be visible channels (`ChannelSourceViewModel`).
 - `OscilloscopeViewModel.Invalidate()` refreshes both readouts together with each redraw. The measurement runs only while its menu is open, because it runs on the main thread.
 
@@ -786,15 +786,18 @@ classDiagram
         +double XMaximumDiv$
         +double YMinimumDiv$
         +double YMaximumDiv$
-        +bool IsActive
-        +bool IsXEnabled
-        +bool IsYEnabled
+        +bool IsX1Visible
+        +bool IsX2Visible
+        +bool IsY1Visible
+        +bool IsY2Visible
         +float X1Div
         +float X2Div
         +float Y1Div
         +float Y2Div
-        +ToggleXCommand
-        +ToggleYCommand
+        +ToggleX1Command
+        +ToggleX2Command
+        +ToggleY1Command
+        +ToggleY2Command
         +Refresh()
     }
     class MeasureViewModel {
@@ -1031,8 +1034,10 @@ classDiagram
         +bool[] ChannelVisible
         +float[] ChannelOffset
         +float[] ChannelVoltScale
-        +bool ShowCursorX
-        +bool ShowCursorY
+        +bool ShowCursorX1
+        +bool ShowCursorX2
+        +bool ShowCursorY1
+        +bool ShowCursorY2
         +float CursorX1Div
         +float CursorX2Div
         +float CursorY1Div

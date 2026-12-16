@@ -8,7 +8,7 @@ namespace ohmscilloscope.ViewModels;
 
 /// <summary>
 /// The math menu: a trace computed from two channels (A + B, A − B or A × B) with its own
-/// scale and position. Unlike the cursors, the trace stays on screen after the menu closes,
+/// scale and position. Like the cursors, the trace stays on screen after the menu closes,
 /// until it is switched off.
 /// </summary>
 public partial class MathViewModel : ObservableObject

@@ -316,12 +316,12 @@ public class OscilloscopeDrawable : IDrawable
     }
 
     /// <summary>
-    /// Cursor lines while the cursor menu is open: X cursors are vertical (time),
+    /// The cursor lines that are switched on: X cursors are vertical (time),
     /// Y cursors horizontal (voltage). Dashed, so the trace below stays readable.
     /// </summary>
     private void DrawCursors(ICanvas canvas, RectF rect)
     {
-        if (!_display.ShowCursorX && !_display.ShowCursorY)
+        if (!_display.ShowCursorX1 && !_display.ShowCursorX2 && !_display.ShowCursorY1 && !_display.ShowCursorY2)
             return;
 
         canvas.StrokeColor       = _cursorColor;
@@ -330,16 +330,14 @@ public class OscilloscopeDrawable : IDrawable
         canvas.FontColor         = _cursorColor;
         canvas.FontSize          = 10;
 
-        if (_display.ShowCursorX)
-        {
+        if (_display.ShowCursorX1)
             DrawCursorX(canvas, rect, _display.CursorX1Div, "X1");
+        if (_display.ShowCursorX2)
             DrawCursorX(canvas, rect, _display.CursorX2Div, "X2");
-        }
-        if (_display.ShowCursorY)
-        {
+        if (_display.ShowCursorY1)
             DrawCursorY(canvas, rect, _display.CursorY1Div, "Y1");
+        if (_display.ShowCursorY2)
             DrawCursorY(canvas, rect, _display.CursorY2Div, "Y2");
-        }
 
         canvas.StrokeDashPattern = null;
     }

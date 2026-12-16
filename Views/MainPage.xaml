@@ -589,7 +589,7 @@
                         </VerticalStackLayout>
                     </VerticalStackLayout>
 
-                    <!-- Cursor menu: X1/X2 measure time, Y1/Y2 the voltage of the source channel -->
+                    <!-- Cursor menu: X1/X2 measure time, Y1/Y2 the voltage of the source channel. All are hidden at start. -->
                     <VerticalStackLayout Spacing="10" IsVisible="{Binding IsCursorPanelActive}">
                         <Label Text="Cursor" Style="{StaticResource OscSectionLabel}"/>
                         <Label Text="Cursors work in Y-T mode."
@@ -599,82 +599,98 @@
                         <VerticalStackLayout Spacing="10"
                                              x:DataType="vm:CursorViewModel"
                                              BindingContext="{Binding Cursors}">
-                            <!-- Source for the Y readouts, and which cursor pairs are shown -->
+                            <!-- Source for the Y readouts -->
                             <Border Style="{StaticResource OscChannelGroupBorder}">
-                                <Grid ColumnDefinitions="50,*,*" ColumnSpacing="8" HeightRequest="50">
+                                <Grid ColumnDefinitions="50,*" ColumnSpacing="8" HeightRequest="50">
                                     <views:ChannelBadge Channel="{Binding SelectedChannel}"
                                                         Command="{Binding CycleChannelCommand}"/>
-                                    <Button Grid.Column="1"
-                                            Text="X"
-                                            Command="{Binding ToggleXCommand}"
-                                            BackgroundColor="{Binding IsXEnabled, Converter={StaticResource ActiveButtonColorConverter}}"
-                                            Style="{StaticResource OscToggleButton}"/>
-                                    <Button Grid.Column="2"
-                                            Text="Y"
-                                            Command="{Binding ToggleYCommand}"
-                                            BackgroundColor="{Binding IsYEnabled, Converter={StaticResource ActiveButtonColorConverter}}"
-                                            Style="{StaticResource OscToggleButton}"/>
+                                    <Label Grid.Column="1"
+                                           Text="Y source"
+                                           Style="{StaticResource OscReadoutName}"/>
                                 </Grid>
                             </Border>
 
-                            <!-- X cursors: time relative to the trigger position -->
-                            <VerticalStackLayout Spacing="10" IsVisible="{Binding IsXEnabled}">
-                                <Label Text="Time (X)" Style="{StaticResource OscSectionLabel}"/>
-                                <Border Style="{StaticResource OscChannelGroupBorder}">
-                                    <Grid ColumnDefinitions="24,*,62" RowDefinitions="Auto,Auto,Auto,Auto"
-                                          ColumnSpacing="6" RowSpacing="6">
-                                        <Label Text="X1" TextColor="{StaticResource OscCursor}" Style="{StaticResource OscReadoutName}"/>
-                                        <Slider Grid.Column="1"
-                                                Minimum="{x:Static vm:CursorViewModel.XMinimumDiv}"
-                                                Maximum="{x:Static vm:CursorViewModel.XMaximumDiv}"
-                                                Value="{Binding X1Div, Mode=TwoWay}"
-                                                Style="{StaticResource OscCursorSlider}"/>
-                                        <Label Grid.Column="2" Text="{Binding X1Text}" Style="{StaticResource OscReadoutValue}"/>
+                            <!-- X cursors: time relative to the trigger position. Each button shows or
+                                 hides its cursor; shown cursors stay on screen after the menu closes. -->
+                            <Label Text="Time (X)" Style="{StaticResource OscSectionLabel}"/>
+                            <Border Style="{StaticResource OscChannelGroupBorder}">
+                                <Grid ColumnDefinitions="44,*,62" RowDefinitions="Auto,Auto,Auto,Auto"
+                                      ColumnSpacing="6" RowSpacing="6">
+                                    <Button Text="X1"
+                                            Command="{Binding ToggleX1Command}"
+                                            BackgroundColor="{Binding IsX1Visible, Converter={StaticResource CursorButtonColorConverter}}"
+                                            Padding="0"
+                                            Style="{StaticResource OscToggleButton}"/>
+                                    <Slider Grid.Column="1"
+                                            Minimum="{x:Static vm:CursorViewModel.XMinimumDiv}"
+                                            Maximum="{x:Static vm:CursorViewModel.XMaximumDiv}"
+                                            Value="{Binding X1Div, Mode=TwoWay}"
+                                            IsEnabled="{Binding IsX1Visible}"
+                                            VerticalOptions="Center"
+                                            Style="{StaticResource OscCursorSlider}"/>
+                                    <Label Grid.Column="2" Text="{Binding X1Text}" Style="{StaticResource OscReadoutValue}"/>
 
-                                        <Label Grid.Row="1" Text="X2" TextColor="{StaticResource OscCursor}" Style="{StaticResource OscReadoutName}"/>
-                                        <Slider Grid.Row="1" Grid.Column="1"
-                                                Minimum="{x:Static vm:CursorViewModel.XMinimumDiv}"
-                                                Maximum="{x:Static vm:CursorViewModel.XMaximumDiv}"
-                                                Value="{Binding X2Div, Mode=TwoWay}"
-                                                Style="{StaticResource OscCursorSlider}"/>
-                                        <Label Grid.Row="1" Grid.Column="2" Text="{Binding X2Text}" Style="{StaticResource OscReadoutValue}"/>
+                                    <Button Grid.Row="1"
+                                            Text="X2"
+                                            Command="{Binding ToggleX2Command}"
+                                            BackgroundColor="{Binding IsX2Visible, Converter={StaticResource CursorButtonColorConverter}}"
+                                            Padding="0"
+                                            Style="{StaticResource OscToggleButton}"/>
+                                    <Slider Grid.Row="1" Grid.Column="1"
+                                            Minimum="{x:Static vm:CursorViewModel.XMinimumDiv}"
+                                            Maximum="{x:Static vm:CursorViewModel.XMaximumDiv}"
+                                            Value="{Binding X2Div, Mode=TwoWay}"
+                                            IsEnabled="{Binding IsX2Visible}"
+                                            VerticalOptions="Center"
+                                            Style="{StaticResource OscCursorSlider}"/>
+                                    <Label Grid.Row="1" Grid.Column="2" Text="{Binding X2Text}" Style="{StaticResource OscReadoutValue}"/>
 
-                                        <Label Grid.Row="2" Grid.ColumnSpan="2" Text="ΔX" Style="{StaticResource OscReadoutName}"/>
-                                        <Label Grid.Row="2" Grid.Column="2" Text="{Binding DeltaXText}" Style="{StaticResource OscReadoutValue}"/>
+                                    <Label Grid.Row="2" Grid.ColumnSpan="2" Text="ΔX" Style="{StaticResource OscReadoutName}"/>
+                                    <Label Grid.Row="2" Grid.Column="2" Text="{Binding DeltaXText}" Style="{StaticResource OscReadoutValue}"/>
 
-                                        <Label Grid.Row="3" Grid.ColumnSpan="2" Text="1/ΔX" Style="{StaticResource OscReadoutName}"/>
-                                        <Label Grid.Row="3" Grid.Column="2" Text="{Binding InverseDeltaXText}" Style="{StaticResource OscReadoutValue}"/>
-                                    </Grid>
-                                </Border>
-                            </VerticalStackLayout>
+                                    <Label Grid.Row="3" Grid.ColumnSpan="2" Text="1/ΔX" Style="{StaticResource OscReadoutName}"/>
+                                    <Label Grid.Row="3" Grid.Column="2" Text="{Binding InverseDeltaXText}" Style="{StaticResource OscReadoutValue}"/>
+                                </Grid>
+                            </Border>
 
                             <!-- Y cursors: voltage of the source channel at the ADC, like Volt/Div -->
-                            <VerticalStackLayout Spacing="10" IsVisible="{Binding IsYEnabled}">
-                                <Label Text="Voltage (Y)" Style="{StaticResource OscSectionLabel}"/>
-                                <Border Style="{StaticResource OscChannelGroupBorder}">
-                                    <Grid ColumnDefinitions="24,*,62" RowDefinitions="Auto,Auto,Auto"
-                                          ColumnSpacing="6" RowSpacing="6">
-                                        <Label Text="Y1" TextColor="{StaticResource OscCursor}" Style="{StaticResource OscReadoutName}"/>
-                                        <Slider Grid.Column="1"
-                                                Minimum="{x:Static vm:CursorViewModel.YMinimumDiv}"
-                                                Maximum="{x:Static vm:CursorViewModel.YMaximumDiv}"
-                                                Value="{Binding Y1Div, Mode=TwoWay}"
-                                                Style="{StaticResource OscCursorSlider}"/>
-                                        <Label Grid.Column="2" Text="{Binding Y1Text}" Style="{StaticResource OscReadoutValue}"/>
+                            <Label Text="Voltage (Y)" Style="{StaticResource OscSectionLabel}"/>
+                            <Border Style="{StaticResource OscChannelGroupBorder}">
+                                <Grid ColumnDefinitions="44,*,62" RowDefinitions="Auto,Auto,Auto"
+                                      ColumnSpacing="6" RowSpacing="6">
+                                    <Button Text="Y1"
+                                            Command="{Binding ToggleY1Command}"
+                                            BackgroundColor="{Binding IsY1Visible, Converter={StaticResource CursorButtonColorConverter}}"
+                                            Padding="0"
+                                            Style="{StaticResource OscToggleButton}"/>
+                                    <Slider Grid.Column="1"
+                                            Minimum="{x:Static vm:CursorViewModel.YMinimumDiv}"
+                                            Maximum="{x:Static vm:CursorViewModel.YMaximumDiv}"
+                                            Value="{Binding Y1Div, Mode=TwoWay}"
+                                            IsEnabled="{Binding IsY1Visible}"
+                                            VerticalOptions="Center"
+                                            Style="{StaticResource OscCursorSlider}"/>
+                                    <Label Grid.Column="2" Text="{Binding Y1Text}" Style="{StaticResource OscReadoutValue}"/>
 
-                                        <Label Grid.Row="1" Text="Y2" TextColor="{StaticResource OscCursor}" Style="{StaticResource OscReadoutName}"/>
-                                        <Slider Grid.Row="1" Grid.Column="1"
-                                                Minimum="{x:Static vm:CursorViewModel.YMinimumDiv}"
-                                                Maximum="{x:Static vm:CursorViewModel.YMaximumDiv}"
-                                                Value="{Binding Y2Div, Mode=TwoWay}"
-                                                Style="{StaticResource OscCursorSlider}"/>
-                                        <Label Grid.Row="1" Grid.Column="2" Text="{Binding Y2Text}" Style="{StaticResource OscReadoutValue}"/>
+                                    <Button Grid.Row="1"
+                                            Text="Y2"
+                                            Command="{Binding ToggleY2Command}"
+                                            BackgroundColor="{Binding IsY2Visible, Converter={StaticResource CursorButtonColorConverter}}"
+                                            Padding="0"
+                                            Style="{StaticResource OscToggleButton}"/>
+                                    <Slider Grid.Row="1" Grid.Column="1"
+                                            Minimum="{x:Static vm:CursorViewModel.YMinimumDiv}"
+                                            Maximum="{x:Static vm:CursorViewModel.YMaximumDiv}"
+                                            Value="{Binding Y2Div, Mode=TwoWay}"
+                                            IsEnabled="{Binding IsY2Visible}"
+                                            VerticalOptions="Center"
+                                            Style="{StaticResource OscCursorSlider}"/>
+                                    <Label Grid.Row="1" Grid.Column="2" Text="{Binding Y2Text}" Style="{StaticResource OscReadoutValue}"/>
 
-                                        <Label Grid.Row="2" Grid.ColumnSpan="2" Text="ΔY" Style="{StaticResource OscReadoutName}"/>
-                                        <Label Grid.Row="2" Grid.Column="2" Text="{Binding DeltaYText}" Style="{StaticResource OscReadoutValue}"/>
-                                    </Grid>
-                                </Border>
-                            </VerticalStackLayout>
+                                    <Label Grid.Row="2" Grid.ColumnSpan="2" Text="ΔY" Style="{StaticResource OscReadoutName}"/>
+                                    <Label Grid.Row="2" Grid.Column="2" Text="{Binding DeltaYText}" Style="{StaticResource OscReadoutValue}"/>
+                                </Grid>
+                            </Border>
                         </VerticalStackLayout>
                     </VerticalStackLayout>
 

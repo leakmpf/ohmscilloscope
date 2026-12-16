@@ -24,6 +24,10 @@
             <conv:BoolToColorConverter x:Key="SoftKeyColorConverter"
                                        TrueColor="{StaticResource Accent}"
                                        FalseColor="{StaticResource OscSoftKeyBg}" />
+            <!-- Cursor switches: cursor color while the cursor is shown -->
+            <conv:BoolToColorConverter x:Key="CursorButtonColorConverter"
+                                       TrueColor="{StaticResource OscCursor}"
+                                       FalseColor="{StaticResource OscControlBg}" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

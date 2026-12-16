@@ -62,6 +62,10 @@
     <!-- Math trace: mint, apart from the channel, trigger, XY and cursor colors -->
     <Color x:Key="OscMath">#5ef2d0</Color>
 
+    <!-- Ask AI menu: chat bubbles of the user (dark accent) and of the assistant -->
+    <Color x:Key="OscAskAiUserBubble">#6e1414</Color>
+    <Color x:Key="OscAskAiBotBubble">#3c3c3c</Color>
+
     <!-- Soft keys under the display: dark bezel keys, the selected one in Accent -->
     <Color x:Key="OscSoftKeyBg">#303030</Color>
     <Color x:Key="OscSoftKeyStroke">#4a4a4a</Color>

@@ -87,6 +87,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsMathPanelActive))]
     [NotifyPropertyChangedFor(nameof(IsCalibrationPanelActive))]
     [NotifyPropertyChangedFor(nameof(IsConnectionPanelActive))]
+    [NotifyPropertyChangedFor(nameof(IsAskAiPanelActive))]
     private ControlPanel activePanel = ControlPanel.Main;
 
     [ObservableProperty]
@@ -159,6 +160,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     public CursorViewModel Cursors { get; }
     public MeasureViewModel Measurements { get; }
     public MathViewModel MathTrace { get; }
+    public AskAiViewModel AskAi { get; }
 
     // One menu at a time: drives the visibility of the menus and the soft key colors.
     public bool IsMainPanelActive        => ActivePanel == ControlPanel.Main;
@@ -167,6 +169,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     public bool IsMathPanelActive        => ActivePanel == ControlPanel.Math;
     public bool IsCalibrationPanelActive => ActivePanel == ControlPanel.Calibration;
     public bool IsConnectionPanelActive  => ActivePanel == ControlPanel.Connection;
+    public bool IsAskAiPanelActive       => ActivePanel == ControlPanel.AskAi;
 
     // Receive counters for the connection menu. "Too slow" means the app could not keep up,
     // "lost" means the packet never arrived (WiFi). Updated once per second.
@@ -222,7 +225,8 @@ public partial class OscilloscopeViewModel : ObservableObject
     public bool CanIncreaseHoldoff => HoldoffSeconds < MaxHoldoffSeconds - StepEpsilon;
     public bool CanDecreaseHoldoff => HoldoffSeconds > 0f;
 
-    public OscilloscopeViewModel(IDialogService dialogService, CalibrationStore calibrationStore)
+    public OscilloscopeViewModel(IDialogService dialogService, CalibrationStore calibrationStore,
+                                 IFileLauncher fileLauncher)
     {
         _dialogService    = dialogService;
         _calibrationStore = calibrationStore;
@@ -246,6 +250,7 @@ public partial class OscilloscopeViewModel : ObservableObject
         Cursors      = new(Display, Channels, () => DisplayInvalidated?.Invoke());
         Measurements = new(Data, Display, Channels);
         MathTrace    = new(Data, Display, Channels, () => DisplayInvalidated?.Invoke());
+        AskAi        = new(fileLauncher);
 
         // Initial display values
         Display.TimeDivSeconds       = TimeDivSeconds;

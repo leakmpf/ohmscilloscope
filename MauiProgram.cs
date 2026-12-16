@@ -22,6 +22,7 @@ public static class MauiProgram
 
         builder.Services.AddSingleton<IDialogService, DialogService>();
         builder.Services.AddSingleton<CalibrationStore>();
+        builder.Services.AddSingleton<IFileLauncher, FileLauncher>();
         builder.Services.AddSingleton<OscilloscopeViewModel>();
         builder.Services.AddTransient<MainPage>();
 

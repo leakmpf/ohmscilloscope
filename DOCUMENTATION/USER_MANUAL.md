@@ -17,8 +17,9 @@ OhmScilloscope shows the signals of the ohmscilloscope hardware, a two-channel o
 11. [Math](#11-math)
 12. [Gain calibration](#12-gain-calibration)
 13. [Connection](#13-connection)
-14. [Typical measurements](#14-typical-measurements)
-15. [Troubleshooting](#15-troubleshooting)
+14. [Ask AI](#14-ask-ai)
+15. [Typical measurements](#15-typical-measurements)
+16. [Troubleshooting](#16-troubleshooting)
 
 ## 1. Quick start
 
@@ -54,7 +55,7 @@ In X-Y mode the border is grey, or red without data.
 
 ### Soft keys
 
-The keys under the display open a menu in the control panel. From left to right: **Connection**, **Gain Cal**, **Math**, **Measure** and **Cursor**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
+The keys under the display open a menu in the control panel. From left to right: **Connection**, **Gain Cal**, **✦ Ask AI**, **Math**, **Measure** and **Cursor**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
 
 ## 3. Acquisition: RUN, SINGLE, STOP
 
@@ -220,7 +221,11 @@ Press **Connection** under the display to check the WiFi link. The counters are 
 
 All counters except Packets/s count from the start of the app. `—` means that the app has not received anything yet.
 
-## 14. Typical measurements
+## 14. Ask AI
+
+Ask the scope assistant anything. Press **✦ Ask AI** under the display, type your question in the field at the bottom and press **Send** or Enter.
+
+## 15. Typical measurements
 
 ### Watch a repeating signal
 
@@ -243,7 +248,7 @@ All counters except Packets/s count from the start of the app. `—` means that 
 3. Switch to **X-Y** and choose the X and Y channels.
 4. Adjust Volt/Div and position of both channels.
 
-## 15. Troubleshooting
+## 16. Troubleshooting
 
 | Problem | Solution |
 |---|---|

@@ -466,6 +466,21 @@
                 Value="{Binding IsOn, Source={RelativeSource Self}, x:DataType=views:OutlinedSlider, Converter={StaticResource MathSliderColorConverter}, ConverterParameter=slider-outline}" />
     </Style>
 
+    <!-- Chat bubble in the Ask AI menu; the background is set per sender -->
+    <Style x:Key="OscAskAiBubble" TargetType="Border">
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 10" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="MaximumWidthRequest" Value="230" />
+    </Style>
+
+    <!-- Text in a chat bubble -->
+    <Style x:Key="OscAskAiText" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource White}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+    </Style>
+
     <!-- Name of a readout line (measure and cursor menus) -->
     <Style x:Key="OscReadoutName" TargetType="Label">
         <Setter Property="TextColor" Value="{StaticResource OscControlText}" />

@@ -33,7 +33,7 @@
 
             <!-- Soft keys under the display, evenly spaced like the bezel keys of a bench scope.
                  Each key opens its menu in the control panel; pressing it again returns to the
-                 main menu. The free slots are reserved for further keys. -->
+                 main menu. -->
             <Grid Grid.Row="1"
                   ColumnDefinitions="*,*,*,*,*,*"
                   ColumnSpacing="8"
@@ -50,18 +50,24 @@
                         BackgroundColor="{Binding IsCalibrationPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
                 <Button Grid.Column="2"
+                        Text="✦ Ask AI"
+                        Command="{Binding TogglePanelCommand}"
+                        CommandParameter="{x:Static models:ControlPanel.AskAi}"
+                        BackgroundColor="{Binding IsAskAiPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
+                        Style="{StaticResource OscSoftKey}"/>
+                <Button Grid.Column="3"
                         Text="Math"
                         Command="{Binding TogglePanelCommand}"
                         CommandParameter="{x:Static models:ControlPanel.Math}"
                         BackgroundColor="{Binding IsMathPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
-                <Button Grid.Column="3"
+                <Button Grid.Column="4"
                         Text="Measure"
                         Command="{Binding TogglePanelCommand}"
                         CommandParameter="{x:Static models:ControlPanel.Measure}"
                         BackgroundColor="{Binding IsMeasurePanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
-                <Button Grid.Column="4"
+                <Button Grid.Column="5"
                         Text="Cursor"
                         Command="{Binding TogglePanelCommand}"
                         CommandParameter="{x:Static models:ControlPanel.Cursor}"
@@ -785,6 +791,56 @@
                                         Text="Center"
                                         Command="{Binding ResetOffsetCommand}"
                                         BackgroundColor="{StaticResource OscControlBg}"
+                                        Style="{StaticResource OscToggleButton}"/>
+                            </Grid>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+
+                    <!-- Ask AI menu: chat with the scope assistant -->
+                    <VerticalStackLayout Spacing="10" IsVisible="{Binding IsAskAiPanelActive}">
+                        <Label Text="Scope Assistant" Style="{StaticResource OscSectionLabel}"/>
+                        <Label Text="Ask anything about your measurement."
+                               Style="{StaticResource OscHintLabel}"/>
+
+                        <VerticalStackLayout Spacing="10"
+                                             x:DataType="vm:AskAiViewModel"
+                                             BindingContext="{Binding AskAi}">
+                            <Border Style="{StaticResource OscChannelGroupBorder}">
+                                <VerticalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding Messages}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="models:AskAiMessage">
+                                            <Grid>
+                                                <!-- The user's messages on the right, the assistant's on the left -->
+                                                <Border IsVisible="{Binding IsFromUser}"
+                                                        HorizontalOptions="End"
+                                                        BackgroundColor="{StaticResource OscAskAiUserBubble}"
+                                                        Style="{StaticResource OscAskAiBubble}">
+                                                    <Label Text="{Binding Text}" Style="{StaticResource OscAskAiText}"/>
+                                                </Border>
+                                                <Border IsVisible="{Binding IsFromUser, Converter={StaticResource InvertedBoolConverter}}"
+                                                        HorizontalOptions="Start"
+                                                        BackgroundColor="{StaticResource OscAskAiBotBubble}"
+                                                        Style="{StaticResource OscAskAiBubble}">
+                                                    <Label Text="{Binding Text}" Style="{StaticResource OscAskAiText}"/>
+                                                </Border>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <Entry Text="{Binding EntryText, Mode=TwoWay}"
+                                       Placeholder="Message the assistant"
+                                       ReturnCommand="{Binding SendCommand}"
+                                       VerticalOptions="Center"
+                                       TextColor="{StaticResource OscControlText}"
+                                       PlaceholderColor="{StaticResource Gray500}"
+                                       BackgroundColor="{StaticResource OscControlBg}"/>
+                                <Button Grid.Column="1"
+                                        Text="Send"
+                                        Command="{Binding SendCommand}"
+                                        BackgroundColor="{StaticResource Accent}"
                                         Style="{StaticResource OscToggleButton}"/>
                             </Grid>
                         </VerticalStackLayout>

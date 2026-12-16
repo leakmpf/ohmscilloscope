@@ -2,7 +2,7 @@ namespace ohmscilloscope.Models;
 
 /// <summary>
 /// The menu shown in the control panel below the acquisition buttons. Only one at a time:
-/// the soft keys under the display open Connection, Calibration, Math, Measure or Cursor, pressing the key again
+/// the soft keys under the display open Connection, Calibration, Ask AI, Math, Measure or Cursor, pressing the key again
 /// returns to Main.
 /// </summary>
 public enum ControlPanel
@@ -21,6 +21,9 @@ public enum ControlPanel
 
     /// <summary>Hardware-specific gain correction factor per channel.</summary>
     Calibration,
+
+    /// <summary>Chat with the scope assistant.</summary>
+    AskAi,
 
     /// <summary>Receive counters of the UDP stream, to check the WiFi connection.</summary>
     Connection

@@ -101,7 +101,7 @@ flowchart TB
 | Folder | Content | Rule |
 |---|---|---|
 | `Models/` | Enums, records and simple data classes | No UI, no logic |
-| `Services/` | Network, trigger, measurements, math trace, calibration file, dialogs | Knows neither ViewModels nor Views |
+| `Services/` | Network, trigger, measurements, math trace, calibration file, dialogs, file launcher | Knows neither ViewModels nor Views |
 | `ViewModels/` | State and commands | Never colors, never a `Page` |
 | `Views/` | XAML with minimal code-behind | Only wiring |
 | `Converters/` | Turns state into colors | Registered in `App.xaml` |
@@ -123,7 +123,7 @@ sequenceDiagram
 
     P->>M: CreateMauiApp()
     M->>M: OutlinedSlider.RegisterOutline()
-    M->>DI: IDialogService, CalibrationStore and OscilloscopeViewModel (singleton)
+    M->>DI: IDialogService, CalibrationStore, IFileLauncher and OscilloscopeViewModel (singleton)
     M->>DI: MainPage (transient)
     Note over P,DI: App creates the window with AppShell, which requests MainPage
     DI->>VM: new OscilloscopeViewModel(dialogService, calibrationStore)
@@ -528,7 +528,9 @@ Every path point is a native call on Android. With more than two samples per pix
 
 ### Soft keys, measure, cursor and math menus
 
-The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure`, `Cursor`, `Math`, `Calibration` or `Connection`. Pressing the key of the open menu returns to `Main`. The `Connection` menu shows the receive counters that `OscilloscopeUdpService.StatsUpdated` publishes once per second.
+The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure`, `Cursor`, `Math`, `Calibration`, `AskAi` or `Connection`. Pressing the key of the open menu returns to `Main`. The `Connection` menu shows the receive counters that `OscilloscopeUdpService.StatsUpdated` publishes once per second.
+
+The `AskAi` menu ("✦ Ask AI") lets the user ask the scope assistant anything. `AskAiViewModel` keeps the conversation and answers with `AskAI.mp4` from `Resources/Raw`, opened through `IFileLauncher` in the system player. The answer ships with the app, so it works on the scope's WiFi without internet.
 
 - **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
 - **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the ADC (`sample × ChannelData.ReferenceVolts`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 16 LSB peak-to-peak; frequency needs two rising edges on screen.
@@ -611,10 +613,12 @@ classDiagram
     OscilloscopeViewModel *-- CursorViewModel
     OscilloscopeViewModel *-- MeasureViewModel
     OscilloscopeViewModel *-- MathViewModel
+    OscilloscopeViewModel *-- AskAiViewModel
     OscilloscopeViewModel *-- ChannelData
     OscilloscopeViewModel *-- DisplaySettings
     OscilloscopeViewModel --> IDialogService
     OscilloscopeViewModel --> CalibrationStore
+    AskAiViewModel --> IFileLauncher
     OscilloscopeViewModel --> OscilloscopeUdpService : creates
     OscilloscopeViewModel --> AcquisitionEngine : creates
     OscilloscopeDrawable --> ChannelData : reads
@@ -707,6 +711,7 @@ classDiagram
         +CursorViewModel Cursors
         +MeasureViewModel Measurements
         +MathViewModel MathTrace
+        +AskAiViewModel AskAi
         +MeasurementReadout[] ConnectionReadouts
         +DisplayMode DisplayMode
         +int XChannelIndex
@@ -833,6 +838,12 @@ classDiagram
         +ResetOffsetCommand
         +Recompute()
     }
+    class AskAiViewModel {
+        +string AnswerFileName$
+        +ObservableCollection~AskAiMessage~ Messages
+        +string EntryText
+        +SendCommand
+    }
     class MeasurementReadout {
         +string Name
         +string ValueText
@@ -842,12 +853,16 @@ classDiagram
     ObservableObject <|-- ChannelSourceViewModel
     ObservableObject <|-- MeasurementReadout
     ObservableObject <|-- MathViewModel
+    ObservableObject <|-- AskAiViewModel
     ChannelSourceViewModel <|-- CursorViewModel
     ChannelSourceViewModel <|-- MeasureViewModel
     OscilloscopeViewModel *-- "2" ChannelViewModel : Channels
     OscilloscopeViewModel *-- CursorViewModel : Cursors
     OscilloscopeViewModel *-- MeasureViewModel : Measurements
     OscilloscopeViewModel *-- MathViewModel : MathTrace
+    OscilloscopeViewModel *-- AskAiViewModel : AskAi
+    AskAiViewModel *-- AskAiMessage : Messages
+    AskAiViewModel --> IFileLauncher
     MeasureViewModel *-- "12" MeasurementReadout
     OscilloscopeViewModel *-- "6" MeasurementReadout : ConnectionReadouts
     OscilloscopeViewModel --> IDialogService
@@ -982,9 +997,15 @@ classDiagram
         +ShowAlertAsync(string title, string message, string cancel) Task
     }
     class DialogService
+    class IFileLauncher {
+        <<interface>>
+        +OpenPackageFileAsync(string fileName) Task~bool~
+    }
+    class FileLauncher
     ITriggerDetector <|.. RisingEdgeDetector
     ITriggerDetector <|.. FallingEdgeDetector
     IDialogService <|.. DialogService
+    IFileLauncher <|.. FileLauncher
     AcquisitionEngine *-- AcquisitionPhase
     AcquisitionEngine ..> AcquisitionSettings : applies
     AcquisitionSettings --> ITriggerDetector
@@ -1085,7 +1106,13 @@ classDiagram
         Cursor
         Math
         Calibration
+        AskAi
         Connection
+    }
+    class AskAiMessage {
+        <<record>>
+        +string Text
+        +bool IsFromUser
     }
     class MathOperation {
         <<enumeration>>

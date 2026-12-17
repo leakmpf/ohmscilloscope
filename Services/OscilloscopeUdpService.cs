@@ -146,9 +146,10 @@ public class OscilloscopeUdpService : IDisposable
     /// Sends a 9-byte config packet to the ESP and waits for its ACK.
     ///
     /// Config packet layout (little-endian, packed):
-    ///   magic(4) + poti1(2) + poti2(2) + mux_flags(1) = 9 bytes
+    ///   magic(4) + range1(2) + range2(2) + mux_flags(1) = 9 bytes
+    ///   range1/range2: input range of each channel in volts; the firmware maps it to its gain setting.
     /// </summary>
-    public async Task<ConfigStatus> SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode ch1Coupling, CouplingMode ch2Coupling)
+    public async Task<ConfigStatus> SendConfigAndWaitAckAsync(ushort ch1RangeVolts, ushort ch2RangeVolts, CouplingMode ch1Coupling, CouplingMode ch2Coupling)
     {
         if (!await _configLock.WaitAsync(0))
             return ConfigStatus.AlreadyRunning;
@@ -157,8 +158,8 @@ public class OscilloscopeUdpService : IDisposable
         {
             byte[] packet = new byte[9];
             BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(0, 4), ConfigMagic);
-            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4, 2), poti1);
-            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), poti2);
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4, 2), ch1RangeVolts);
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), ch2RangeVolts);
             // CouplingMode matches the firmware's mux_mode_t (DC = 0, AC = 2).
             // bits[1:0] = CH1, bits[3:2] = CH2.
             packet[8] = (byte)((byte)ch1Coupling | ((byte)ch2Coupling << 2));

@@ -213,16 +213,16 @@ title Sample frame, bit offsets
 packet-beta
 title Configuration packet, bit offsets
 0-31: "magic = 0xCF000001"
-32-47: "poti1"
-48-63: "poti2"
+32-47: "range1"
+48-63: "range2"
 64-71: "mux_flags"
 ```
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
 | 0 | 4 | `magic` | `0xCF000001` |
-| 4 | 2 | `poti1` | Gain poti of channel 1, 0 to 1023 |
-| 6 | 2 | `poti2` | Gain poti of channel 2, 0 to 1023 |
+| 4 | 2 | `range1` | Input range of channel 1 in volts |
+| 6 | 2 | `range2` | Input range of channel 2 in volts |
 | 8 | 1 | `mux_flags` | Bits 1:0 coupling of channel 1, bits 3:2 coupling of channel 2 |
 
 Coupling is `0` for DC and `2` for AC. The values 1 and 3 were the former 50 Ω modes; the device rejects them. This leaves four valid values for `mux_flags`:
@@ -234,15 +234,15 @@ Coupling is `0` for DC and `2` for AC. The values 1 and 3 were the former 50 Ω 
 | `0x08` | DC | AC |
 | `0x0A` | AC | AC |
 
-The app offers nine input ranges. `ChannelViewModel` maps each one to the poti value it sends:
+The app offers nine input ranges (`ChannelViewModel.GainRanges`) and sends the range itself:
 
 | Range | 1 V | 2 V | 3 V | 5 V | 8 V | 10 V | 12 V | 16 V | 24 V |
 |---|---|---|---|---|---|---|---|---|---|
-| Poti | 230 | 650 | 750 | 900 | 950 | 1023 | 1023 | 1023 | 1023 |
+| Sent | `01 00` | `02 00` | `03 00` | `05 00` | `08 00` | `0A 00` | `0C 00` | `10 00` | `18 00` |
 
-From 10 V on the poti is at its end, so these ranges reach the device with the same setting. Each still has its own gain correction.
+The firmware maps each range to the setting of its analog front end. So the app holds no board-specific gain values, and a new board only needs a new firmware table. Each range has its own gain correction.
 
-**Example**, ranges 1 V and 24 V, channel 1 DC, channel 2 AC: `01 00 00 CF` `E6 00` `FF 03` `08`.
+**Example**, ranges 1 V and 24 V, channel 1 DC, channel 2 AC: `01 00 00 CF` `01 00` `18 00` `08`.
 
 ### 4.4 Acknowledgement
 
@@ -258,7 +258,7 @@ title Acknowledgement, bit offsets
 | Status | Firmware | App (`ConfigStatus`) | Meaning |
 |---|---|---|---|
 | 0 | `CFG_OK` | `Ok` | Settings applied |
-| 1 | `CFG_ERR_INVALID` | `Invalid` | Poti value above 1023 or invalid coupling bits |
+| 1 | `CFG_ERR_INVALID` | `Invalid` | Range the device does not support, or invalid coupling bits |
 | 2 | `CFG_ERR_BUSY` | `Busy` | The ADC task did not pause within 500 ms. Nothing was changed. |
 | 3 | `CFG_ERR_POTI` | `PotiFailed` | Writing or reading back a poti failed after three tries |
 | 4 | `CFG_ERR_MUX` | `MuxFailed` | Setting the coupling switch failed |
@@ -564,7 +564,7 @@ Component tolerances make each board read its inputs a little too high or too lo
   }
   ```
 
-  Channels are in order. Steps are matched by `RangeVolts`, not by the poti value, because several ranges share a poti value. Steps missing from the file keep ×1.000. A file in the first format (`ChannelGainFactors`, one factor per channel) is read as empty.
+  Channels are in order. Steps are matched by `RangeVolts`, not by their index, so the file does not depend on the order of the steps. Steps missing from the file keep ×1.000. A file in the first format (`ChannelGainFactors`, one factor per channel) is read as empty.
 
   The ViewModel reads the file once in its constructor, before it subscribes to the channels, so loading does not write it again. Each change saves the whole file. `SaveAsync()` writes a temporary file and then replaces the old one, and when several saves wait, only the newest state is written. A missing or broken file means ×1.000 for all channels; a broken file is logged. Loaded values are clamped with `ChannelViewModel.ClampGainCorrection()`. Serialization uses the source-generated `CalibrationJsonContext`, so trimming on Android cannot remove what it needs.
 
@@ -757,9 +757,8 @@ classDiagram
         +CouplingMode Coupling
         +int GainIndex
         +int ConfiguredGainIndex
-        +ushort GainValue
-        +float GainRangeVolts
-        +IReadOnlyList~float~ GainRanges$
+        +ushort GainRangeVolts
+        +IReadOnlyList~ushort~ GainRanges$
         +float VoltDivVolts
         +float VoltDivSliderLogValue
         +float GainCorrection
@@ -897,7 +896,7 @@ classDiagram
         +Start()
         +Stop()
         +SetGainCorrection(int channelIndex, float factor)
-        +SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode ch1, CouplingMode ch2) Task~ConfigStatus~
+        +SendConfigAndWaitAckAsync(ushort ch1RangeVolts, ushort ch2RangeVolts, CouplingMode ch1, CouplingMode ch2) Task~ConfigStatus~
         +Dispose()
         -HandleFrameReady(RawFrame)
         -MonitorDataLiveStatus(CancellationToken) Task

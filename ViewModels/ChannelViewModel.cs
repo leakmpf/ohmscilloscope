@@ -39,12 +39,10 @@ public partial class ChannelViewModel : ObservableObject
 
     private const float VoltDivEpsilon = 1e-5f;
 
-    // Gain steps of the analog front end: the input range in volts, and the poti value that
-    // RECONFIG sends for it (index = gain step). The poti values were set for the analog board.
-    // From 10 V on the poti is at its end (1023), so these ranges reach the device with the
-    // same setting; each still has its own correction factor.
-    private static readonly float[]  GainRangeSteps = [1f,  2f,  3f,  5f,  8f,  10f,  12f,  16f,  24f];
-    private static readonly ushort[] GainPotiSteps  = [230, 650, 750, 900, 950, 1023, 1023, 1023, 1023];
+    // Input ranges in volts, index = gain step. RECONFIG sends the range itself, not a
+    // board setting: the firmware maps it to its analog front end, so the app stays
+    // independent of the board.
+    private static readonly ushort[] GainRangeSteps = [1, 2, 3, 5, 8, 10, 12, 16, 24];
 
     private static readonly int MaxGainIndex = GainRangeSteps.Length - 1;
 
@@ -58,7 +56,6 @@ public partial class ChannelViewModel : ObservableObject
     private bool isVisible = true;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(GainValue))]
     [NotifyPropertyChangedFor(nameof(GainRangeVolts))]
     [NotifyPropertyChangedFor(nameof(GainText))]
     [NotifyPropertyChangedFor(nameof(IsIncreaseGainActive))]
@@ -135,19 +132,24 @@ public partial class ChannelViewModel : ObservableObject
         }
     }
 
-    /// <summary>Poti value sent with RECONFIG for the selected gain step.</summary>
-    public ushort GainValue => GainPotiSteps[GainIndex];
-
-    /// <summary>Input range of the selected gain step in volts.</summary>
-    public float GainRangeVolts => GainRangeSteps[GainIndex];
+    /// <summary>Input range of the selected gain step in volts. RECONFIG sends this value.</summary>
+    public ushort GainRangeVolts => GainRangeSteps[GainIndex];
 
     public string GainText => UnitFormat.FormatRangeVolts(GainRangeVolts);
 
     /// <summary>Input ranges of all gain steps in volts, index = gain step.</summary>
-    public static IReadOnlyList<float> GainRanges => GainRangeSteps;
+    public static IReadOnlyList<ushort> GainRanges => GainRangeSteps;
 
     /// <summary>Gain step with this input range; -1 if there is none.</summary>
-    public static int GainIndexOf(float rangeVolts) => Array.IndexOf(GainRangeSteps, rangeVolts);
+    public static int GainIndexOf(float rangeVolts)
+    {
+        for (int gainIndex = 0; gainIndex < GainRangeSteps.Length; gainIndex++)
+        {
+            if (GainRangeSteps[gainIndex] == rangeVolts)
+                return gainIndex;
+        }
+        return -1;
+    }
 
     /// <summary>Correction factors of all gain steps, index = gain step.</summary>
     public IReadOnlyList<float> GainCorrections => _gainCorrections;

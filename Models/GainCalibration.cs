@@ -22,8 +22,7 @@ public sealed class ChannelGainCalibration
 
 /// <summary>
 /// The correction factor of one gain step. The step is named by its input range, not by its
-/// poti value: several ranges share a poti value, and the file must not depend on the order
-/// of the steps.
+/// index: the file must not depend on the order of the steps.
 /// </summary>
 public sealed class GainStepCalibration
 {

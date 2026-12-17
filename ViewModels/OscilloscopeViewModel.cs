@@ -409,8 +409,8 @@ public partial class OscilloscopeViewModel : ObservableObject
         int[] sentGainIndices = [Channels[0].GainIndex, Channels[1].GainIndex];
 
         var status = await _udpService.SendConfigAndWaitAckAsync(
-            Channels[0].GainValue,
-            Channels[1].GainValue,
+            Channels[0].GainRangeVolts,
+            Channels[1].GainRangeVolts,
             Channels[0].Coupling,
             Channels[1].Coupling);
 

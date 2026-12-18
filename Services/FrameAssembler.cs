@@ -8,14 +8,15 @@ namespace ohmscilloscope.Services;
 /// Single-hop WiFi delivers in order, so there is no reorder buffer and no timeout:
 /// a gap in the frame ids is reported as a discontinuity instead of being waited for.
 ///
-/// Packet layout (little-endian): magic(4) frameId(4) nPairs(2) flags(2), then
-/// nPairs × (CH1 uint16, CH2 uint16).
+/// Packet layout (little-endian): magic(4) frameId(4) nPairs(2) flags(2), then the preamble
+/// xIncrement(4) yIncrement CH1(4) yIncrement CH2(4) yOrigin CH1(4) yOrigin CH2(4) as float32,
+/// then nPairs × (CH1 uint16, CH2 uint16).
 /// </summary>
 public class FrameAssembler
 {
-    private const uint   FrameMagic        = 0xADCD0004;   // 1.4 KB unfragmented frames
-    private const int    HeaderSize        = 12;
-    private const int    MaxPairs          = 368;          // the ESP sends 364
+    private const uint   FrameMagic        = 0xADCD0005;   // 1.4 KB unfragmented frames with preamble
+    private const int    HeaderSize        = 32;
+    private const int    MaxPairs          = 360;          // 32 + 360 × 4 = 1472 bytes, one 1500-byte MTU
     private const int    RestartThreshold  = 1000;         // frames; a jump back further = ESP restarted
     private const ushort FlagDiscontinuity = 0x0001;
 
@@ -62,6 +63,20 @@ public class FrameAssembler
                 return;
             }
 
+            float xIncrement  = BinaryPrimitives.ReadSingleLittleEndian(data.AsSpan(12, 4));
+            float yIncrement0 = BinaryPrimitives.ReadSingleLittleEndian(data.AsSpan(16, 4));
+            float yIncrement1 = BinaryPrimitives.ReadSingleLittleEndian(data.AsSpan(20, 4));
+            float yOrigin0    = BinaryPrimitives.ReadSingleLittleEndian(data.AsSpan(24, 4));
+            float yOrigin1    = BinaryPrimitives.ReadSingleLittleEndian(data.AsSpan(28, 4));
+
+            // A broken preamble would put garbage on screen: count the packet as invalid instead.
+            if (!(xIncrement > 0f) || !float.IsFinite(xIncrement) ||
+                !IsValidScale(yIncrement0, yOrigin0) || !IsValidScale(yIncrement1, yOrigin1))
+            {
+                Interlocked.Increment(ref _invalid);
+                return;
+            }
+
             bool discontinuity = (flags & FlagDiscontinuity) != 0;
 
             if (_lastId is uint last)
@@ -93,20 +108,26 @@ public class FrameAssembler
             {
                 FrameId       = frameId,
                 Discontinuity = discontinuity,
-                Channel0      = new short[nPairs],
-                Channel1      = new short[nPairs],
+                XIncrement    = xIncrement,
+                YIncrement    = [yIncrement0, yIncrement1],
+                YOrigin       = [yOrigin0, yOrigin1],
+                Channel0      = new ushort[nPairs],
+                Channel1      = new ushort[nPairs],
             };
 
             var payload = data.AsSpan(HeaderSize);
             for (int i = 0; i < nPairs; i++)
             {
-                frame.Channel0[i] = (short)BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(i * 4, 2));
-                frame.Channel1[i] = (short)BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(i * 4 + 2, 2));
+                frame.Channel0[i] = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(i * 4, 2));
+                frame.Channel1[i] = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(i * 4 + 2, 2));
             }
         }
 
         FrameReady?.Invoke(frame);              // outside the lock
     }
+
+    private static bool IsValidScale(float yIncrement, float yOrigin) =>
+        yIncrement != 0f && float.IsFinite(yIncrement) && float.IsFinite(yOrigin);
 
     /// <summary>
     /// Forgets the last frame id, so the next frame is accepted unconditionally.

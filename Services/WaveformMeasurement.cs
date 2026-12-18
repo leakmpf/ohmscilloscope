@@ -18,11 +18,11 @@ public static class WaveformMeasurement
     private const float HighReferenceFraction = 0.9f;
 
     // Below this peak-to-peak value the trace counts as flat: noise only, no edges to time.
-    private const float MinEdgePeakToPeak = 16f / 8192f;   // 16 LSB of the 14-bit ADC
+    private const float MinEdgePeakToPeak = 16f / 8192f;   // about 5 mV: 16 LSB of the 14-bit ADC on the 2.5 V range
 
     private const double PercentFactor = 100.0;
 
-    /// <summary>Measures normalised samples (±1.0 = ±VRef). Null when there are no samples.</summary>
+    /// <summary>Measures normalised samples (±1.0 = ±VRef at the input). Null when there are no samples.</summary>
     public static MeasurementResult? Measure(ReadOnlySpan<float> samples, int sampleRateHz)
     {
         if (samples.Length == 0 || sampleRateHz <= 0)

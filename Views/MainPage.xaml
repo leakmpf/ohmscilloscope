@@ -410,51 +410,6 @@
                                                     </Button>
                                                 </Grid>
 
-                                                <!-- Gain -->
-                                                <Label Text="Gain" Style="{StaticResource OscSectionLabel}"/>
-                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
-                                                    <Button Text="&lt;"
-                                                            Command="{Binding DecreaseGainCommand}"
-                                                            Style="{StaticResource OscToggleButton}"
-                                                            WidthRequest="44">
-                                                        <Button.BackgroundColor>
-                                                            <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
-                                                                <Binding Path="IsDecreaseGainActive"/>
-                                                                <Binding Path="Index"/>
-                                                            </MultiBinding>
-                                                        </Button.BackgroundColor>
-                                                        <Button.TextColor>
-                                                            <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
-                                                                <Binding Path="IsDecreaseGainActive"/>
-                                                                <Binding Path="Index"/>
-                                                            </MultiBinding>
-                                                        </Button.TextColor>
-                                                    </Button>
-                                                    <Label Grid.Column="1"
-                                                           Text="{Binding GainText}"
-                                                           Style="{StaticResource OscValueLabel}"
-                                                           HorizontalOptions="Center"
-                                                           VerticalOptions="Center"/>
-                                                    <Button Grid.Column="2"
-                                                            Text="&gt;"
-                                                            Command="{Binding IncreaseGainCommand}"
-                                                            Style="{StaticResource OscToggleButton}"
-                                                            WidthRequest="44">
-                                                        <Button.BackgroundColor>
-                                                            <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
-                                                                <Binding Path="IsIncreaseGainActive"/>
-                                                                <Binding Path="Index"/>
-                                                            </MultiBinding>
-                                                        </Button.BackgroundColor>
-                                                        <Button.TextColor>
-                                                            <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
-                                                                <Binding Path="IsIncreaseGainActive"/>
-                                                                <Binding Path="Index"/>
-                                                            </MultiBinding>
-                                                        </Button.TextColor>
-                                                    </Button>
-                                                </Grid>
-
                                                 <!-- Volt/Div -->
                                                 <Label Text="Volt/Div" Style="{StaticResource OscSectionLabel}"/>
                                                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
@@ -877,10 +832,10 @@
                     </VerticalStackLayout>
 
                     <!-- Calibration menu: hardware-specific gain correction per channel and input range, stored
-                         on this device. Feed a known signal and set the factor until the measurement shows its amplitude. -->
+                         in the device's NVS. Feed a known signal and set the factor until the measurement shows its amplitude. -->
                     <VerticalStackLayout Spacing="10" IsVisible="{Binding IsCalibrationPanelActive}">
                         <Label Text="Gain Calibration" Style="{StaticResource OscSectionLabel}"/>
-                        <Label Text="Each channel has one factor per input range. Choose the range, press RECONFIG, feed a known signal and set the factor until Measure shows its true amplitude."
+                        <Label Text="Feed a known signal and set the factor until Measure shows its true amplitude. Range shows the input range the device chose; change the amplitude to check the factor on the other ranges. Whether the device keeps one factor per channel or one per range depends on its firmware."
                                Style="{StaticResource OscHintLabel}"/>
 
                         <VerticalStackLayout Spacing="10" BindableLayout.ItemsSource="{Binding Channels}">
@@ -911,52 +866,17 @@
                                                 </Button>
                                             </Grid>
 
-                                            <!-- Input range: the same gain as in the main menu. The factor below belongs to it. -->
-                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
-                                                <Button Text="&lt;"
-                                                        Command="{Binding DecreaseGainCommand}"
-                                                        Style="{StaticResource OscToggleButton}"
-                                                        WidthRequest="44">
-                                                    <Button.BackgroundColor>
-                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
-                                                            <Binding Path="IsDecreaseGainActive"/>
-                                                            <Binding Path="Index"/>
-                                                        </MultiBinding>
-                                                    </Button.BackgroundColor>
-                                                    <Button.TextColor>
-                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
-                                                            <Binding Path="IsDecreaseGainActive"/>
-                                                            <Binding Path="Index"/>
-                                                        </MultiBinding>
-                                                    </Button.TextColor>
-                                                </Button>
+                                            <!-- Input range: chosen by the device (auto-range), shown only. The factor below belongs to it. -->
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                                <Label Text="Range"
+                                                       Style="{StaticResource OscHintLabel}"
+                                                       VerticalOptions="Center"/>
                                                 <Label Grid.Column="1"
-                                                       Text="{Binding GainText}"
+                                                       Text="{Binding CalibrationRangeText}"
                                                        Style="{StaticResource OscValueLabel}"
                                                        HorizontalOptions="Center"
                                                        VerticalOptions="Center"/>
-                                                <Button Grid.Column="2"
-                                                        Text="&gt;"
-                                                        Command="{Binding IncreaseGainCommand}"
-                                                        Style="{StaticResource OscToggleButton}"
-                                                        WidthRequest="44">
-                                                    <Button.BackgroundColor>
-                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
-                                                            <Binding Path="IsIncreaseGainActive"/>
-                                                            <Binding Path="Index"/>
-                                                        </MultiBinding>
-                                                    </Button.BackgroundColor>
-                                                    <Button.TextColor>
-                                                        <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
-                                                            <Binding Path="IsIncreaseGainActive"/>
-                                                            <Binding Path="Index"/>
-                                                        </MultiBinding>
-                                                    </Button.TextColor>
-                                                </Button>
                                             </Grid>
-                                            <Label Text="Press RECONFIG to switch the device to this range."
-                                                   IsVisible="{Binding IsGainReconfigPending}"
-                                                   Style="{StaticResource OscHintLabel}"/>
 
                                             <!-- Factor: < > step by 0.001, tap the value to type it -->
                                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
@@ -1026,8 +946,7 @@
                             </BindableLayout.ItemTemplate>
                         </VerticalStackLayout>
 
-                        <Label Text="{Binding CalibrationFilePath, StringFormat='Stored in {0}'}"
-                               LineBreakMode="CharacterWrap"
+                        <Label Text="{Binding CalibrationStatusText}"
                                Style="{StaticResource OscHintLabel}"/>
                     </VerticalStackLayout>
 

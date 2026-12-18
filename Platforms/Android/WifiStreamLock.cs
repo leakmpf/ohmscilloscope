@@ -6,8 +6,8 @@ using ohmscilloscope.Helpers;
 namespace ohmscilloscope.Services;
 
 /// <summary>
-/// Holds a WiFi lock while the sample stream is running, so Android does not put the
-/// radio into power save between packets. Needs the WAKE_LOCK permission.
+/// Holds a WiFi lock while the receiver runs, so Android does not put the radio into power
+/// save between packets. Needs the WAKE_LOCK permission.
 /// </summary>
 internal static class WifiStreamLock
 {

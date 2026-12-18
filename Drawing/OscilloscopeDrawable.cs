@@ -10,7 +10,7 @@ namespace ohmscilloscope.Drawing;
 /// </summary>
 public class OscilloscopeDrawable : IDrawable
 {
-    /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±VRef.</summary>
+    /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±VRef at the input.</summary>
     private const float VRef = ChannelData.ReferenceVolts;
 
     private readonly ChannelData     _data;
@@ -228,7 +228,7 @@ public class OscilloscopeDrawable : IDrawable
         int triggerChannelIndex = Math.Clamp(_display.TriggerChannel, 0, _data.ChannelCount - 1);
         float channelOffset = OffsetPixels(triggerChannelIndex, rect.Height);
 
-        // TriggerLevel is in normalised ADC units (same scale as samples: ±1.0 = ±VRef).
+        // TriggerLevel is in normalised units (same scale as samples: ±1.0 = ±VRef at the input).
         // pixel_offset = triggerLevel × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
         float triggerVoltScale = VRef / _display.ChannelVoltScale[triggerChannelIndex];
         float triggerY = centerY - (_display.TriggerLevel * triggerVoltScale * rect.Height / GridDivisions) - channelOffset;

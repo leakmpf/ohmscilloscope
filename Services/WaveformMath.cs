@@ -10,7 +10,7 @@ public static class WaveformMath
 {
     /// <summary>
     /// Writes A op B for each sample into <paramref name="result"/>, in volts (square volts for
-    /// <see cref="MathOperation.Multiply"/>). The inputs are normalised samples (±1.0 = ±VRef).
+    /// <see cref="MathOperation.Multiply"/>). The inputs are normalised samples (±1.0 = ±VRef at the input).
     /// </summary>
     /// <param name="result">Needs at least as many entries as the shorter source.</param>
     public static void Compute(MathOperation operation, ReadOnlySpan<float> sourceA,

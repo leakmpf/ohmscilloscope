@@ -22,8 +22,9 @@ public static class UnitFormat
     /// <summary>
     /// A readout with SI prefix and three significant digits, e.g. "-2.50ms", "1.25kHz", "350mV".
     /// Cursor and measurement values span many decades, so the prefix follows the value.
+    /// <paramref name="significantDigits"/> gives averaged values one more, e.g. "2.013V".
     /// </summary>
-    public static string FormatSi(double value, string unit)
+    public static string FormatSi(double value, string unit, int significantDigits = SignificantDigits)
     {
         if (!double.IsFinite(value))
             return NoValue;
@@ -31,7 +32,7 @@ public static class UnitFormat
             return $"0{unit}";
 
         // Round to three significant digits first, so 999.96 shows as "1.00k" and not "1000".
-        int    decimals = SignificantDigits - 1 - (int)Math.Floor(Math.Log10(Math.Abs(value)));
+        int    decimals = significantDigits - 1 - (int)Math.Floor(Math.Log10(Math.Abs(value)));
         double rounded  = decimals >= 0 ? Math.Round(value, Math.Min(decimals, MaxRoundingDecimals)) : value;
 
         (double scale, string prefix) = Math.Abs(rounded) switch
@@ -44,10 +45,10 @@ public static class UnitFormat
             _       => (1e9,  "n")
         };
 
-        double scaled = rounded * scale;
-        string format = Math.Abs(scaled) >= 100 ? "0"
-                      : Math.Abs(scaled) >= 10  ? "0.0"
-                      : "0.00";
+        double scaled        = rounded * scale;
+        int    integerDigits = Math.Abs(scaled) >= 100 ? 3 : Math.Abs(scaled) >= 10 ? 2 : 1;
+        int    fraction      = Math.Max(0, significantDigits - integerDigits);
+        string format        = fraction == 0 ? "0" : "0." + new string('0', fraction);
         return $"{scaled.ToString(format, Invariant)}{prefix}{unit}";
     }
 

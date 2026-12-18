@@ -133,7 +133,7 @@ public partial class CursorViewModel : ChannelSourceViewModel
         DeltaXText        = bothX ? UnitFormat.FormatSi(deltaX, "s") : UnitFormat.NoValue;
         InverseDeltaXText = bothX && deltaX != 0 ? UnitFormat.FormatSi(1 / Math.Abs(deltaX), "Hz") : UnitFormat.NoValue;
 
-        // Y: voltage of the source channel at the ADC, like Volt/Div: the screen position
+        // Y: voltage at the source channel's input, like Volt/Div: the screen position
         // minus the channel's zero line, scaled by its Volt/Div.
         int    channelIndex = ChannelIndex;
         double offsetDiv    = Display.ChannelOffset[channelIndex];

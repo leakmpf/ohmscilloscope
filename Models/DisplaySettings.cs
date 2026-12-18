@@ -17,7 +17,7 @@ public class DisplaySettings
     public float TimeDivSeconds { get; set; } = 1e-3f;
     public bool DisplayFromEnd { get; set; } = true;
 
-    // Trigger line: channel and level in normalised ADC units (±1.0 = ±VRef).
+    // Trigger line: channel and level in normalised units (±1.0 = ±VRef at the input).
     public int TriggerChannel { get; set; }
     public float TriggerLevel { get; set; }
 

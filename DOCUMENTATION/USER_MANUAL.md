@@ -26,7 +26,7 @@ OhmScilloscope shows the signals of the ohmscilloscope hardware, a two-channel o
 1. Power the device and wait until it has started.
 2. Connect the computer or tablet to the WiFi network **`ohmscilloscope`**. The default password is `12345678`. The device accepts one client at a time.
 3. Start the app. The red border around the display disappears as soon as data arrives.
-4. Set coupling and gain of both channels, then press **RECONFIG**.
+4. Set the coupling of both channels, then press **RECONFIG**. The device chooses the input range itself.
 5. Press the mode button once, so that it shows **RUN**.
 6. Adjust **Time/Div**, **Volt/Div** and the trigger level until the signal stands still.
 
@@ -71,7 +71,7 @@ A capture contains much more than the visible part: 100 divisions before and 100
 
 ## 4. RECONFIG
 
-**RECONFIG** sends the gain and coupling of both channels to the device and waits for its answer. Changes to **Gain** and **Coupling** have no effect until you press it. All other settings act on the display only and need no RECONFIG.
+**RECONFIG** sends the coupling of both channels to the device, starts the stream and waits for the answer. Changes to **Coupling** have no effect until you press it. All other settings act on the display only and need no RECONFIG.
 
 If something goes wrong, the app shows one of these messages:
 
@@ -125,9 +125,9 @@ Each channel has its own color.
 - **DC** shows the complete signal.
 - **AC** removes the constant part, for example to see ripple on a supply voltage.
 
-### Gain
+### Input range
 
-Sets the input range in nine steps: 1, 2, 3, 5, 8, 10, 12, 16 and 24 V. Each range has its own [gain correction](#12-gain-calibration).
+There is no gain setting. The device chooses the input range of each channel from the signal: 1, 2, 5, 10 or 24 V. It switches up as soon as the signal clips, and down when the signal has stayed small for about 0.3 s. The trace keeps its height while the range changes, because its size depends only on Volt/Div. A switch interrupts the picture for a moment. The range in use is shown in the [Gain Cal](#12-gain-calibration) menu.
 
 ### Volt/Div
 
@@ -137,7 +137,7 @@ Sets the vertical scale from 10 mV to 2 V per division.
 - **The slider** allows finer steps.
 - **Tap the value** to type it, for example `500mV` or `0,5 V`. A number without a unit is in volts.
 
-Volt/Div refers to the voltage at the analog-to-digital converter. It does not take the gain setting into account.
+Volt/Div refers to the voltage at the probe input.
 
 ## 9. Measure
 
@@ -145,13 +145,14 @@ Press **Measure** under the display. The control panel shows automatic measureme
 
 - **Source:** tap the channel badge to switch to the next visible channel.
 - The values refer to the **visible part of the trace**. For frequency and period, at least two periods must be on screen.
-- Voltages refer to the converter input, like Volt/Div. They do not include the gain setting.
+- Voltages refer to the probe input, like Volt/Div.
 - `—` means that the value cannot be measured, for example a frequency of a flat line.
 - Measurements work in Y-T mode only.
 
 | Measurement | Meaning |
 |---|---|
 | Vpp | Difference between maximum and minimum |
+| Vpp avg | Mean Vpp of the last 32 captures, with one more digit. While it fills it shows the count, e.g. `(12/32)`. It starts again when you open the menu or change the source or Time/Div. |
 | Max, Min | Highest and lowest value |
 | Mean | Average value |
 | RMS | Root mean square, including the constant part |
@@ -183,29 +184,29 @@ Press **Math** under the display. The math trace combines two channels and is dr
 - **A + B, A − B, A × B** choose the operation. The formula is shown between the badges.
 - **Scale:** **<** and **>** change the scale in steps of 1-2-5. A sum or difference is in V/div, a product in V²/div.
 - **Position** moves the zero line of the trace. It is marked with `M` on the left. **Center** puts it back in the middle. While the trace is off, the slider is grey with a thin yellow outline.
-- Voltages are at the converter input, like Volt/Div. They do not include the gain setting.
+- Voltages are at the probe input, like Volt/Div.
 - The math trace is shown in Y-T mode only. Measure, cursors and the trigger work on channels, not on the math trace.
 
 ## 12. Gain calibration
 
-Component tolerances make every device read its inputs a little too high or too low, and the error differs between the input ranges. Press **Gain Cal** under the display to correct this once per device. Each channel has one factor per input range. The app multiplies every received sample of the channel by the factor of the range the device runs with, so the display, the trigger, the cursors and the measurements all use the corrected values.
+Component tolerances make every device read its inputs a little too high or too low, and the error differs between the input ranges. Press **Gain Cal** under the display to correct this once per device. Each channel has one factor, which the device applies on every input range, so the display, the trigger, the cursors and the measurements all use the corrected values. (A firmware setting gives each range its own factor instead.)
 
-- **The range** at the top of each channel is the same setting as **Gain** in the normal menu. The factor below it belongs to this range. After changing the range, press **RECONFIG**: until then the menu shows a note, and the samples still use the factor of the previous range.
+- **Range** shows the input range the device chose for the channel. It follows the signal while the menu is open, so you can see on which range you check the factor.
 - **< and >** change the factor by 0.001. Tap the value to type it, e.g. `1.025` or `0,98`.
-- **Reset** sets the factor of the shown range back to ×1.000. The button is in the channel color while a correction is set.
+- **Reset** sets the factor back to ×1.000. The button is in the channel color while a correction is set.
 - The factor ranges from ×0.500 to ×2.000.
-- The factors are stored on this computer or tablet in `calibration.json`. The menu shows the full path. The app reads the file at every start.
+- The factor is stored on the device, so they stay with it whichever computer or tablet connects. Without a connection the menu shows `—`.
 - A new factor applies to samples received from then on. A stopped picture does not change.
 
 ### Calibrate a channel
 
 1. Connect a generator with a known amplitude, e.g. a 1 kHz sine with 2 Vpp, to the channel.
-2. Press **Gain Cal**, choose the input range of the channel and press **RECONFIG**. Switch to **RUN** and adjust Time/Div so that several periods are visible.
-3. Press **Measure** and read **Vpp** of the channel.
+2. Press **RECONFIG**, switch to **RUN** and adjust Time/Div so that several periods are visible. Press **Gain Cal** and note the **Range** of the channel.
+3. Press **Measure** and wait until **Vpp avg** of the channel has 32 captures. Noise makes the single **Vpp** jump; the average holds still.
 4. Calculate the factor: known amplitude divided by measured amplitude, e.g. 2.00 V / 1.95 V = 1.026.
 5. Press **Gain Cal** and type the factor for the channel.
-6. Check **Vpp** in the Measure menu again.
-7. Repeat from step 2 for each input range you use.
+6. Check **Vpp avg** in the Measure menu again; it starts over when you open the menu.
+7. Check the other ranges: change the amplitude until **Range** shows the next one, e.g. 0.5 Vpp for 1 V, 3 Vpp for 2 V, 8 Vpp for 5 V and 16 Vpp for 10 V, and compare **Vpp avg** with the generator. If one range is off, a factor between the ranges' best values is the compromise.
 
 ## 13. Connection
 
@@ -230,7 +231,7 @@ Ask the scope assistant anything. Press **✦ Ask AI** under the display, type y
 
 ### Watch a repeating signal
 
-1. Set coupling and gain, then press **RECONFIG**.
+1. Set the coupling, then press **RECONFIG**.
 2. Switch to **RUN**.
 3. Move the trigger level into the signal, until the border turns green.
 4. Adjust Time/Div so that two or three periods are visible.
@@ -263,7 +264,8 @@ Ask the scope assistant anything. Press **✦ Ask AI** under the display, type y
 | No new picture in RUN | Slow time bases need up to 10 seconds. Otherwise reduce the holdoff. |
 | Picture jumps although the border is green | The signal has several matching edges per period. Use **Holdoff**. |
 | Flat line, or no line | Check that the channel is visible. Reduce Volt/Div and check the zero line marker. |
-| Gain or coupling changes nothing | Press **RECONFIG**. |
+| Coupling changes nothing | Press **RECONFIG**. |
 | Amplitudes are a few percent off | Calibrate the channel, see [Gain calibration](#12-gain-calibration). |
-| Calibration is lost after a restart | The app could not write `calibration.json`. It shows a message in that case. Check the free space of the device. |
+| Gain Cal shows `—` | The device does not answer. Check the WiFi connection. |
+| Picture interrupts when the amplitude changes | The device switched its input range. This is normal. |
 | A curve appears without a connected probe | The firmware was built with its signal simulator. See the [Developer Guide](DEVELOPER_GUIDE.md#test-without-the-analog-board). |

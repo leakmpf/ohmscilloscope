@@ -330,6 +330,7 @@ public class AcquisitionEngine
         {
             State          = AcquisitionDisplayState.NoTriggerFound,
             DisplaySamples = BuildSamples(postCount: 0),
+            SampleRateHz   = _sampleRateHz,
             DisplayFromEnd = true
         });
     }
@@ -350,6 +351,7 @@ public class AcquisitionEngine
         {
             State                   = AcquisitionDisplayState.TriggerFound,
             DisplaySamples          = BuildSamples(_postFillCount),
+            SampleRateHz            = _sampleRateHz,
             DisplayFromEnd          = false,
             TriggerPointIndex       = _preFillCount + _searchFillCount - 1,
             TriggerSubSampleOffset  = _triggerSubSampleOffset

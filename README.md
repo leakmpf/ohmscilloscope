@@ -1,6 +1,6 @@
 # ohmscilloscope
 
-App for a self-built two-channel oscilloscope. An ESP32-S3 samples both channels at 400 kSPS and streams them over its own WiFi network. The app triggers on the signal, draws it and sets gain and coupling of the device. It is a .NET MAUI app, used mainly on Windows and Android tablets.
+App for a self-built two-channel oscilloscope. An ESP32-S3 samples both channels at 400 kSPS and streams them over its own WiFi network. The device chooses its input range from the signal; the app triggers on the signal, draws it and sets the coupling. It is a .NET MAUI app, used mainly on Windows and Android tablets.
 
 ## Documentation
 

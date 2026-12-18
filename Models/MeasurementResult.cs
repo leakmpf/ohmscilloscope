@@ -2,7 +2,7 @@ namespace ohmscilloscope.Models;
 
 /// <summary>
 /// Automatic measurements of one trace, see <see cref="Services.WaveformMeasurement"/>.
-/// Voltages are at the ADC, like Volt/Div. Time values are null when the trace has no
+/// Voltages are at the input, like Volt/Div. Time values are null when the trace has no
 /// edges to time, e.g. a flat line or less than one period on screen.
 /// </summary>
 public sealed record MeasurementResult

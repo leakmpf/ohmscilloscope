@@ -50,8 +50,14 @@ public partial class OscilloscopeViewModel : ObservableObject
     private static readonly ITriggerDetector FallingDetector = new FallingEdgeDetector();
 
     private readonly IDialogService _dialogService;
-    private readonly CalibrationStore _calibrationStore;
-    private bool _calibrationSaveFailed;   // the alert is shown once, not on every tap
+
+    // Gain calibration in the device: the newest write and the writes in flight per channel, so
+    // neither an older reply nor a read that crossed a write overwrites a newer value; and the
+    // loop that follows the device's range while the calibration menu is open.
+    private const int CalibrationPollMs = 500;
+    private readonly int[] _calibrationWriteIds     = new int[ChannelCount];
+    private readonly int[] _calibrationWritesActive = new int[ChannelCount];
+    private CancellationTokenSource? _calibrationPoll;
 
     private OscilloscopeUdpService? _udpService;
     private AcquisitionEngine? _acquisitionEngine;
@@ -75,6 +81,10 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     [ObservableProperty]
     private bool isReconfigDone;
+
+    // Where the calibration menu stands with the device, e.g. "Stored on the device."
+    [ObservableProperty]
+    private string calibrationStatusText = "";
 
     [ObservableProperty]
     private bool isDataLive;
@@ -183,9 +193,6 @@ public partial class OscilloscopeViewModel : ObservableObject
     /// <summary>Lines of the connection menu, in the order shown.</summary>
     public MeasurementReadout[] ConnectionReadouts { get; }
 
-    /// <summary>Where the gain calibration is stored, shown in the calibration menu.</summary>
-    public string CalibrationFilePath => _calibrationStore.FilePath;
-
     public string AcquisitionModeText => AcquisitionMode switch
     {
         AcquisitionMode.Run    => "RUN",
@@ -225,23 +232,17 @@ public partial class OscilloscopeViewModel : ObservableObject
     public bool CanIncreaseHoldoff => HoldoffSeconds < MaxHoldoffSeconds - StepEpsilon;
     public bool CanDecreaseHoldoff => HoldoffSeconds > 0f;
 
-    public OscilloscopeViewModel(IDialogService dialogService, CalibrationStore calibrationStore,
-                                 IFileLauncher fileLauncher)
+    public OscilloscopeViewModel(IDialogService dialogService, IFileLauncher fileLauncher)
     {
-        _dialogService    = dialogService;
-        _calibrationStore = calibrationStore;
+        _dialogService = dialogService;
 
         ConnectionReadouts = [_packetsPerSecond, _lostPackets, _queueDrops, _latePackets, _invalidPackets, _socketErrors];
-
-        // Before the channels are wired up, so loading does not save the file again.
-        var calibration = calibrationStore.Load();
 
         for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
         {
             var channel = new ChannelViewModel(channelIndex);
-            if (calibration != null && channelIndex < calibration.Channels.Count)
-                LoadGainCorrections(channel, calibration.Channels[channelIndex]);
-            channel.PropertyChanged += OnChannelPropertyChanged;
+            channel.PropertyChanged         += OnChannelPropertyChanged;
+            channel.GainCorrectionRequested += OnGainCorrectionRequested;
             Channels.Add(channel);
 
             Display.ChannelVoltScale[channelIndex] = channel.VoltDivVolts;
@@ -284,6 +285,15 @@ public partial class OscilloscopeViewModel : ObservableObject
     partial void OnActivePanelChanged(ControlPanel value)
     {
         Measurements.IsActive = value == ControlPanel.Measure;
+
+        // Range and factors live in the device: follow them while the menu is open.
+        _calibrationPoll?.Cancel();
+        _calibrationPoll = null;
+        if (value == ControlPanel.Calibration)
+        {
+            _calibrationPoll = new CancellationTokenSource();
+            _ = PollCalibrationAsync(_calibrationPoll.Token);
+        }
     }
 
     partial void OnDisplayModeChanged(DisplayMode value)
@@ -362,13 +372,6 @@ public partial class OscilloscopeViewModel : ObservableObject
             case nameof(ChannelViewModel.VoltDivVolts):
                 Display.ChannelVoltScale[channel.Index] = channel.VoltDivVolts;
                 break;
-            case nameof(ChannelViewModel.GainCorrections):
-                _ = SaveCalibrationAsync();
-                return;
-            case nameof(ChannelViewModel.AppliedGainCorrection):
-                // Applies to samples received from now on; the trace on screen stays as it is.
-                _udpService?.SetGainCorrection(channel.Index, channel.AppliedGainCorrection);
-                return;
             default:
                 return;   // nothing the display shows
         }
@@ -405,20 +408,11 @@ public partial class OscilloscopeViewModel : ObservableObject
         if (_udpService == null)
             return;
 
-        // The gain may change while waiting for the ACK: remember what was sent.
-        int[] sentGainIndices = [Channels[0].GainIndex, Channels[1].GainIndex];
-
-        var status = await _udpService.SendConfigAndWaitAckAsync(
-            Channels[0].GainRangeVolts,
-            Channels[1].GainRangeVolts,
-            Channels[0].Coupling,
-            Channels[1].Coupling);
+        // Coupling only: the device picks the input range itself (auto-range).
+        var status = await _udpService.SendConfigAndWaitAckAsync(Channels[0].Coupling, Channels[1].Coupling);
 
         if (status == ConfigStatus.Ok)
         {
-            // Selects the correction factor that matches the device's gain from now on.
-            for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
-                Channels[channelIndex].ConfiguredGainIndex = sentGainIndices[channelIndex];
             IsReconfigDone = true;
             return;
         }
@@ -430,6 +424,7 @@ public partial class OscilloscopeViewModel : ObservableObject
             ConfigStatus.PotiFailed     => "The gain potentiometer did not respond.",
             ConfigStatus.MuxFailed      => "The coupling switch failed.",
             ConfigStatus.NoHardware     => "Device hardware not ready (check the ESP boot log).",
+            ConfigStatus.StorageFailed  => "The device could not access its storage.",
             ConfigStatus.NoAck          => "No answer from the device.",
             ConfigStatus.AlreadyRunning => "RECONFIG is already running.",
             _                           => "Could not send the settings.",
@@ -569,8 +564,6 @@ public partial class OscilloscopeViewModel : ObservableObject
         engine.ResultReady += OnResultReady;
 
         var udpService = new OscilloscopeUdpService();
-        foreach (var channel in Channels)
-            udpService.SetGainCorrection(channel.Index, channel.AppliedGainCorrection);
 
         // Raised on the UDP process task: the engine never runs on the main thread.
         udpService.FrameReceived += frame =>
@@ -632,46 +625,116 @@ public partial class OscilloscopeViewModel : ObservableObject
     // Data loading
     // -------------------------------------------------------------------------
 
+    // -------------------------------------------------------------------------
+    // Gain calibration, stored in the device
+    // -------------------------------------------------------------------------
+
     /// <summary>
-    /// Takes the factors of one channel from the calibration file. Steps are matched by their
-    /// input range; steps missing from the file keep ×1.000.
+    /// Main thread, while the calibration menu is open. Reads the range each channel runs with
+    /// (auto-range may switch it) and its factor, every <see cref="CalibrationPollMs"/>.
     /// </summary>
-    private static void LoadGainCorrections(ChannelViewModel channel, ChannelGainCalibration calibration)
+    private async Task PollCalibrationAsync(CancellationToken cancellationToken)
     {
-        foreach (var step in calibration.Steps)
+        CalibrationStatusText = "Reading the factors from the device…";
+        try
         {
-            int gainIndex = ChannelViewModel.GainIndexOf(step.RangeVolts);
-            if (gainIndex >= 0)
-                channel.SetGainCorrection(gainIndex, step.Factor);
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await ReadCalibrationAsync(cancellationToken);
+                await Task.Delay(CalibrationPollMs, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // menu closed
         }
     }
 
-    /// <summary>Writes the gain correction of all channels and steps; tells the user once if that fails.</summary>
-    private async Task SaveCalibrationAsync()
+    /// <summary>Main thread. One read of both channels; a channel with a write in flight is skipped.</summary>
+    private async Task ReadCalibrationAsync(CancellationToken cancellationToken)
     {
-        var calibration = new GainCalibration();
+        var udpService = _udpService;
+        if (udpService == null)
+        {
+            CalibrationStatusText = "Not connected to the device.";
+            return;
+        }
+
         foreach (var channel in Channels)
         {
-            var channelCalibration = new ChannelGainCalibration();
-            for (int gainIndex = 0; gainIndex < channel.GainCorrections.Count; gainIndex++)
+            if (_calibrationWritesActive[channel.Index] > 0)
+                continue;
+
+            int writeId = _calibrationWriteIds[channel.Index];
+            var reply   = await udpService.ReadCurrentCalibrationAsync(channel.Index);
+            if (cancellationToken.IsCancellationRequested)
+                return;
+            if (writeId != _calibrationWriteIds[channel.Index])
+                continue;   // a write started meanwhile: its reply is newer
+
+            if (reply.Status != ConfigStatus.Ok)
             {
-                channelCalibration.Steps.Add(new GainStepCalibration
-                {
-                    RangeVolts = ChannelViewModel.GainRanges[gainIndex],
-                    Factor     = channel.GainCorrections[gainIndex],
-                });
+                channel.SetGainCorrection(float.NaN);
+                CalibrationStatusText = CalibrationErrorText(reply.Status, "read");
+                return;
             }
-            calibration.Channels.Add(channelCalibration);
+            channel.CalibrationRangeVolts = reply.RangeVolts;
+            channel.SetGainCorrection(reply.Factor);
+        }
+        CalibrationStatusText = "The device chooses the range from the signal. The factor is stored on the device.";
+    }
+
+    /// <summary>
+    /// Main thread. Writes a factor the user set to the device, for the range shown when it was set.
+    /// The channel shows it already; the reply replaces it with the stored value, or with
+    /// "unknown" if the write failed.
+    /// </summary>
+    private async void OnGainCorrectionRequested(ChannelViewModel channel, ushort rangeVolts, float factor)
+    {
+        int writeId = ++_calibrationWriteIds[channel.Index];
+
+        var udpService = _udpService;
+        if (udpService == null)
+        {
+            channel.SetGainCorrection(float.NaN);
+            CalibrationStatusText = "Not connected to the device.";
+            return;
         }
 
-        if (await _calibrationStore.SaveAsync(calibration) || _calibrationSaveFailed)
-            return;
+        CalibrationReply reply;
+        _calibrationWritesActive[channel.Index]++;
+        try
+        {
+            reply = await udpService.WriteCalibrationAsync(channel.Index, rangeVolts, factor);
+        }
+        finally
+        {
+            _calibrationWritesActive[channel.Index]--;
+        }
 
-        _calibrationSaveFailed = true;
-        await _dialogService.ShowAlertAsync(
-            "Calibration not saved",
-            "The gain correction applies now, but could not be stored and is lost when the app closes.");
+        if (writeId != _calibrationWriteIds[channel.Index] || channel.CalibrationRangeVolts != rangeVolts)
+            return;   // a newer write is on its way, or the device switched range meanwhile
+
+        if (reply.Status == ConfigStatus.Ok)
+        {
+            channel.SetGainCorrection(reply.Factor);
+            CalibrationStatusText = "Stored on the device.";
+        }
+        else
+        {
+            channel.SetGainCorrection(float.NaN);
+            CalibrationStatusText = CalibrationErrorText(reply.Status, "stored");
+        }
     }
+
+    private static string CalibrationErrorText(ConfigStatus status, string action) => status switch
+    {
+        ConfigStatus.NoAck          => $"The device did not answer: the factor was not {action}.",
+        ConfigStatus.StorageFailed  => $"The device could not access its storage: the factor was not {action}.",
+        ConfigStatus.Invalid        => $"The device rejected the request: the factor was not {action}.",
+        ConfigStatus.AlreadyRunning => $"The device is busy: the factor was not {action}. Please try again.",
+        _                           => $"The factor was not {action} (error {(int)status}).",
+    };
 
     private AcquisitionSettings CurrentEngineSettings() => new(
         TimeDivSeconds,
@@ -733,11 +796,12 @@ public partial class OscilloscopeViewModel : ObservableObject
             if (channelIndex < result.DisplaySamples.Length)
                 Data[channelIndex] = result.DisplaySamples[channelIndex];
         }
-        Data.RateHz                    = OscilloscopeUdpService.SampleRateHz;
+        Data.RateHz                    = result.SampleRateHz;
         Display.DisplayFromEnd         = result.DisplayFromEnd;
         Display.TriggerPointIndex      = result.TriggerPointIndex;
         Display.TriggerSubSampleOffset = result.TriggerSubSampleOffset;
         MathTrace.Recompute();
+        Measurements.NotifyNewCapture();
         Invalidate();
     }
 

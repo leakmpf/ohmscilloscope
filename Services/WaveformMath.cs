@@ -10,28 +10,26 @@ public static class WaveformMath
 {
     /// <summary>
     /// Writes A op B for each sample into <paramref name="result"/>, in volts (square volts for
-    /// <see cref="MathOperation.Multiply"/>). The inputs are normalised samples (see <see cref="ChannelData.VoltsPerUnit"/>).
+    /// <see cref="MathOperation.Multiply"/>). The inputs are in volts.
     /// </summary>
     /// <param name="result">Needs at least as many entries as the shorter source.</param>
     public static void Compute(MathOperation operation, ReadOnlySpan<float> sourceA,
                                ReadOnlySpan<float> sourceB, Span<float> result)
     {
-        const float volts = ChannelData.VoltsPerUnit;
-
         int count = Math.Min(sourceA.Length, sourceB.Length);
         switch (operation)
         {
             case MathOperation.Add:
                 for (int i = 0; i < count; i++)
-                    result[i] = (sourceA[i] + sourceB[i]) * volts;
+                    result[i] = sourceA[i] + sourceB[i];
                 break;
             case MathOperation.Subtract:
                 for (int i = 0; i < count; i++)
-                    result[i] = (sourceA[i] - sourceB[i]) * volts;
+                    result[i] = sourceA[i] - sourceB[i];
                 break;
             case MathOperation.Multiply:
                 for (int i = 0; i < count; i++)
-                    result[i] = sourceA[i] * sourceB[i] * (volts * volts);
+                    result[i] = sourceA[i] * sourceB[i];
                 break;
         }
     }

@@ -77,7 +77,7 @@ public partial class ChannelViewModel : ObservableObject
     private int _offsetField;   // -MaxOffsetField..MaxOffsetField, center at _offsetField × OffsetFieldDiv
 
     // Not [ObservableProperty]: setter applies quantization before storing.
-    // Default 0.5 V/div: a normalised ±1.0 fills exactly ±5 divisions (full display).
+    // Default 0.5 V/div: the display covers ±2.5 V.
     private float _voltDivVolts = 0.5f;
 
     public int Index { get; }

@@ -27,6 +27,10 @@ public partial class OscilloscopeViewModel : ObservableObject
     public static readonly double TimeDivSliderMinimum = Math.Log10(MinTimeDivSeconds);
     public static readonly double TimeDivSliderMaximum = Math.Log10(MaxTimeDivSeconds);
 
+    // Trigger level slider, in volts: the full display height at the largest Volt/Div.
+    public const double MaxTriggerLevelVolts = DisplaySettings.GridDivisions / 2.0 * ChannelViewModel.MaxVoltDiv;
+    public const double MinTriggerLevelVolts = -MaxTriggerLevelVolts;
+
     private const float  StepEpsilon         = 1e-9f;   // tolerance when comparing against step values
     private const double MinResultIntervalMs = 16;      // no point in building more than ~60 results/s
 

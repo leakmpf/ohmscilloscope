@@ -17,7 +17,6 @@ public partial class MathViewModel : ObservableObject
     public const double OffsetMaximumDiv = DisplaySettings.GridDivisions / 2.0;
 
     // Scale per division, 1-2-5: V/div for a sum or difference, V²/div for a product.
-    // A sum of two full-scale inputs is ±5 V, a product at most 6.25 V².
     private static readonly float[] ScaleSteps = [0.01f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1f, 2f, 5f];
     private const int DefaultScaleIndex = 6;   // 1 V/div
 

@@ -126,7 +126,7 @@ This section is the specification the device has to follow. In the app, `FrameAs
 
 | Property | Value |
 |---|---|
-| WiFi | Access point of the device, SSID `ohmscilloscope`, WPA2, channel 6, one client |
+| WiFi | Access point of the device, SSID `ohmscilloscope`, WPA2, one client |
 | Device address | `192.168.4.1` |
 | Client address | Assigned by DHCP |
 | Byte order | Little-endian, packed structures |
@@ -179,7 +179,7 @@ title Sample frame, bit offsets
 
 The device sends the preamble that is valid for the samples of the same frame, with all its own corrections and the calibration factor included. It may change from frame to frame: a trace keeps its height in volts, only Volt/Div sizes it.
 
-The app stores `normalized = volts / 2.5 V` (`ChannelData.VoltsPerUnit`), so trigger, drawing, cursors and measurements work in one unit. The 2.5 V are a display unit of the app: ±1.0 fills the display at the default 0.5 V/div.
+The app converts every sample to volts as soon as it arrives, so trigger, drawing, cursors and measurements all work in volts.
 
 **The sample rate is part of the preamble** (`x_increment`). The app takes it from every frame and has no default of its own.
 
@@ -229,7 +229,7 @@ title Acknowledgement, bit offsets
 |---|---|---|
 | 0 | `Ok` | Settings applied |
 | 1 | `Invalid` | Invalid coupling bits |
-| 2 | `Busy` | The device could not pause its stream in time. Nothing was changed. |
+| 2 | `Busy` | The device was busy. Nothing was changed. |
 | 3 | `ApplyFailed` | The device could not apply the settings |
 | 4 | `CouplingFailed` | The device could not switch the coupling |
 | 5 | `NotReady` | The device did not start up correctly |
@@ -253,7 +253,7 @@ sequenceDiagram
         Device->>App: frame n+1, n+2, ...
     end
     Note over App: live as soon as a frame arrived within the last 500 ms
-    App--xESP: client leaves the network
+    App--xDevice: client leaves the network
     Note over Device: stop sending
     Note over App: no frame for 500 ms: not live, red border
 ```
@@ -262,17 +262,7 @@ sequenceDiagram
 - Every configuration packet with the right size and magic makes its sender the stream target, even if its values are rejected. This covers clients with a static IP address.
 - `frame_id` keeps counting across reconnects and RECONFIG.
 
-States of the streaming task on the device:
-
-```mermaid
-stateDiagram-v2
-    [*] --> Waiting
-    Waiting --> Streaming: client got an IP address<br/>or sent a configuration
-    Streaming --> Waiting: client left
-    Streaming --> Streaming: new configuration, or too far behind<br/>drop old samples, set discontinuity
-```
-
-If the WiFi transmit buffers are full, the device repeats the same frame with the same `frame_id`.
+The device sets the discontinuity flag on the first frame of a stream, after a configuration, and whenever samples are missing before a frame. It may send a frame twice with the same `frame_id`; the app drops the second one.
 
 ### 4.6 RECONFIG
 
@@ -291,7 +281,7 @@ sequenceDiagram
         Note over Device: ignored, no answer
         UDP-->>VM: NoAck after 3 s
     else
-        Note over Device: check and apply the settings,<br/>mark old samples as outdated
+        Note over Device: check and apply the settings
         Device->>UDP: ACK with status
         Note over UDP: on Ok: FrameAssembler.Reset()
         UDP-->>VM: ConfigStatus
@@ -395,7 +385,7 @@ flowchart TD
 |---|---|---|
 | `byte[]` | One datagram | New for every packet |
 | `RawFrame` | Counts and preamble of both channels | New for every packet |
-| `ReceivedFrame` | Normalized samples (volts / 2.5 V) and the sample rate | **Reused.** Valid only during the event call |
+| `ReceivedFrame` | Samples in volts and the sample rate | **Reused.** Valid only during the event call |
 | `AcquisitionResult` | One finished capture | New for every capture, owns its arrays |
 | `ChannelData` | The samples on the display | Lives as long as the ViewModel |
 
@@ -510,7 +500,7 @@ flowchart LR
 
 `OscilloscopeDrawable` converts a sample into a vertical position:
 
-`y = center − sample × VoltsPerUnit / VoltDiv × height / 10 − offset × height / 10`
+`y = center − sample / VoltDiv × height / 10 − offset × height / 10`
 
 Every path point is a native call on Android. With more than two samples per pixel column, `TraceDecimator` therefore keeps only the minimum and maximum of each column, so that short peaks stay visible. The X-Y trace is limited to 8000 points.
 
@@ -521,10 +511,10 @@ The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`Contro
 The `AskAi` menu ("✦ Ask AI") lets the user ask the scope assistant anything. `AskAiViewModel` keeps the conversation and answers with `AskAI.mp4` from `Resources/Raw`, opened through `IFileLauncher` in the system player. The answer ships with the app, so it works on the scope's WiFi without internet.
 
 - **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
-- **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the input (`sample × ChannelData.VoltsPerUnit`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 5 mV peak-to-peak; frequency needs two rising edges on screen.
+- **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the input, like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 5 mV peak-to-peak; frequency needs two rising edges on screen.
 - **Vpp avg** is the mean Vpp of the last 32 captures (`PeakToPeakAverageCount`), shown with four significant digits. The main ViewModel calls `NotifyNewCapture()` before it redraws a new capture, so other redraws of the same capture (time base, H-Pos, Volt/Div) do not count it twice. The average starts again when the menu opens, or when the source channel, the number of visible samples or the sample rate changes. The start of the visible part is not checked, because it moves with the trigger point of every capture.
 - **`CursorViewModel`** keeps the cursor positions in screen divisions. X readouts are times relative to H-Pos, Y readouts are `(position − channel offset) × Volt/Div` of the source channel, chosen with one button per channel (`Choices`, `SelectChannelCommand`). Each cursor has its own switch (`IsX1Visible` … `IsY2Visible`, all off at start) and stays on screen when the menu closes, so the drawable reads one `ShowCursor…` flag per cursor. A hidden cursor has no readout; a difference needs both cursors of its pair.
-- **`MathViewModel`** computes the math trace with `WaveformMath.Compute()` into `ChannelData.MathSamples`. Unlike the channels these samples are in volts (V² for a product), so the drawable scales them only by the math scale (`DisplaySettings.MathUnitsPerDiv`). The trace is computed again for each new capture (`OscilloscopeViewModel.LoadAcquisitionResult`) and when operation, source or the on/off switch change. Scale and position only redraw. The buffer is reused while its length stays the same, and nothing is computed while math is off. Any channel can be a source, also a hidden one. Like the cursors, the trace stays on screen after the menu closes.
+- **`MathViewModel`** computes the math trace with `WaveformMath.Compute()` into `ChannelData.MathSamples`. The samples are in volts (V² for a product) and drawn with their own scale (`DisplaySettings.MathUnitsPerDiv`). The trace is computed again for each new capture (`OscilloscopeViewModel.LoadAcquisitionResult`) and when operation, source or the on/off switch change. Scale and position only redraw. The buffer is reused while its length stays the same, and nothing is computed while math is off. Any channel can be a source, also a hidden one. Like the cursors, the trace stays on screen after the menu closes.
 - Measure and cursor menus work in Y-T mode only. Both sources can only be visible channels (`ChannelSourceViewModel`).
 - `OscilloscopeViewModel.Invalidate()` refreshes both readouts together with each redraw. The measurement runs only while its menu is open, because it runs on the main thread.
 
@@ -1009,7 +999,6 @@ classDiagram
         +float TriggerSubSampleOffset
     }
     class ChannelData {
-        +float VoltsPerUnit$
         +int ChannelCount
         +int RateHz
         +float[] MathSamples
@@ -1125,7 +1114,7 @@ classDiagram
         SendFailed = 101
         AlreadyRunning = 102
     }
-    RawFrame ..> ReceivedFrame : normalized into
+    RawFrame ..> ReceivedFrame : converted to volts
     ReceivedFrame ..> AcquisitionResult : captured into
     AcquisitionResult ..> ChannelData : samples
     AcquisitionResult ..> DisplaySettings : trigger position
@@ -1314,12 +1303,12 @@ Changing `ChannelCount` is not enough. Two channels are fixed in the frame layou
 
 ## 10. Known limitations
 
-- **Some losses inside the device are invisible.** If the device loses samples without setting the discontinuity flag, the app cannot see the gap.
+- **The app relies on the discontinuity flag.** If the device loses samples without setting the discontinuity flag, the app cannot see the gap.
 - **Short dropout after a quick device restart.** If the device restarts before it has sent 1000 frames, the app treats the new frames as late until they pass the last known `frame_id`. This takes less than a second.
 - **Measurements run on the main thread.** At slow time bases the screen holds millions of samples. With the measure menu open, every new capture and every change of Time/Div or H-Pos measures all of them again.
 - **The math trace is computed on the main thread.** While math is on, every new capture computes it over the whole capture buffer, not only the visible part. At slow time bases these are millions of samples per capture.
 - **No measurements, cursors or trigger on the math trace.** Their sources are channels only.
 - **No offset correction.** The calibration scales a channel, but does not correct a zero offset.
 - **Calibration needs the device.** Without a connection the calibration menu shows `—` and cannot change anything.
-- **The trigger level slider reaches ±7.5 V.** It spans ±3.0 normalized. Signals can be larger, but the trigger level cannot follow them.
+- **The trigger level slider reaches ±10 V.** This is the full display height at 2 V/div. Signals can be larger, but the trigger level cannot follow them.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.

@@ -99,14 +99,14 @@ Sets how much time one horizontal division covers, from 1 µs to 1 s.
 - **The slider** sets any value in between.
 - **Tap the value** to type it, for example `250us`, `1.5ms` or `0,5 s`. A number without a unit is in seconds.
 
-At the fastest time bases only a few samples are visible, so fast signals look angular.
+The trace connects the samples with straight lines, so it looks angular when only a few samples are on the screen.
 
 ## 7. Trigger
 
 The trigger keeps a repeating signal in place. It looks for the moment at which the signal crosses the trigger level.
 
 - **Channel badge:** tap it to switch to the next visible channel.
-- **Level slider:** moves the dashed trigger line.
+- **Level slider:** moves the dashed trigger line, from −10 V to +10 V.
 - **Rising / Falling:** the direction in which the signal has to cross the level.
 - **H-Pos:** where the trigger point appears: 0 % is left, 50 % is the center, 100 % is right.
 - **Holdoff:** ignores further edges for a time after a trigger. Use it for signals with several edges per period, such as bursts. Set it to about the length of one repetition. Choose a step from **Off** to 1 s with `<` and `>`, or tap the value and type it, for example `14.3ms`. Typing `off` or `0` switches it off.

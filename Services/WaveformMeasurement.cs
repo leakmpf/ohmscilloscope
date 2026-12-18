@@ -18,11 +18,12 @@ public static class WaveformMeasurement
     private const float HighReferenceFraction = 0.9f;
 
     // Below this peak-to-peak value the trace counts as flat: noise only, no edges to time.
-    private const float MinEdgePeakToPeak = 0.005f / ChannelData.VoltsPerUnit;   // 5 mV
+    // Half a division at the smallest Volt/Div.
+    private const float MinEdgePeakToPeakVolts = 0.005f;
 
     private const double PercentFactor = 100.0;
 
-    /// <summary>Measures normalised samples (see <see cref="ChannelData.VoltsPerUnit"/>). Null when there are no samples.</summary>
+    /// <summary>Measures samples in volts. Null when there are no samples.</summary>
     public static MeasurementResult? Measure(ReadOnlySpan<float> samples, int sampleRateHz)
     {
         if (samples.Length == 0 || sampleRateHz <= 0)
@@ -40,18 +41,17 @@ public static class WaveformMeasurement
             sumOfSquares += (double)sample * sample;
         }
 
-        double volts      = ChannelData.VoltsPerUnit;
-        float  peakToPeak = maximum - minimum;
+        float peakToPeak = maximum - minimum;
         var result = new MeasurementResult
         {
-            MaximumVolts    = maximum * volts,
-            MinimumVolts    = minimum * volts,
-            PeakToPeakVolts = peakToPeak * volts,
-            MeanVolts       = sum / samples.Length * volts,
-            RmsVolts        = Math.Sqrt(sumOfSquares / samples.Length) * volts
+            MaximumVolts    = maximum,
+            MinimumVolts    = minimum,
+            PeakToPeakVolts = peakToPeak,
+            MeanVolts       = sum / samples.Length,
+            RmsVolts        = Math.Sqrt(sumOfSquares / samples.Length)
         };
 
-        if (peakToPeak < MinEdgePeakToPeak)
+        if (peakToPeak < MinEdgePeakToPeakVolts)
             return result;
 
         double samplePeriod = 1.0 / sampleRateHz;

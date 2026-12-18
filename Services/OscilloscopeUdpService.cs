@@ -120,8 +120,8 @@ public class OscilloscopeUdpService : IDisposable
         _udpReceiver.Start();
 
         // From the start, not only while data arrives: without the lock the tablet's radio may
-        // doze, the device's TX queue fills and the stream slows to a trickle, so it would never
-        // count as live again. Android applies the lock only in the foreground with the screen on.
+        // doze, so too few packets arrive for the stream to count as live again. Android
+        // applies the lock only in the foreground with the screen on.
         SetStreamingPowerMode(true);
 
         // Start data live status monitor, off the main thread so a busy UI cannot delay it
@@ -287,7 +287,7 @@ public class OscilloscopeUdpService : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // Conversion: counts -> normalised floats, in reused buffers
+    // Conversion: counts -> volts, in reused buffers
     // -------------------------------------------------------------------------
 
     /// <summary>
@@ -303,8 +303,8 @@ public class OscilloscopeUdpService : IDisposable
         if (_frame.Samples[0].Length < n)
             _frame.Samples = [new float[n], new float[n]];
 
-        Normalise(frame.Channel0, _frame.Samples[0], frame.YIncrement[0], frame.YOrigin[0]);
-        Normalise(frame.Channel1, _frame.Samples[1], frame.YIncrement[1], frame.YOrigin[1]);
+        ConvertToVolts(frame.Channel0, _frame.Samples[0], frame.YIncrement[0], frame.YOrigin[0]);
+        ConvertToVolts(frame.Channel1, _frame.Samples[1], frame.YIncrement[1], frame.YOrigin[1]);
         _frame.Rate          = (int)Math.Round(1.0 / frame.XIncrement);
         _frame.Count         = n;
         _frame.Discontinuity = frame.Discontinuity;
@@ -325,16 +325,12 @@ public class OscilloscopeUdpService : IDisposable
     }
 
     /// <summary>
-    /// Converts counts to normalised samples with the frame's preamble:
-    /// volts = count × yIncrement + yOrigin, and normalised = volts / VoltsPerUnit.
+    /// Converts counts to volts with the frame's preamble: volts = count × yIncrement + yOrigin.
     /// </summary>
-    private static void Normalise(ushort[] counts, float[] target, float yIncrement, float yOrigin)
+    private static void ConvertToVolts(ushort[] counts, float[] target, float yIncrement, float yOrigin)
     {
-        const float toNormalised = 1f / ChannelData.VoltsPerUnit;
-        float scale  = yIncrement * toNormalised;
-        float offset = yOrigin * toNormalised;
         for (int i = 0; i < counts.Length; i++)
-            target[i] = counts[i] * scale + offset;
+            target[i] = counts[i] * yIncrement + yOrigin;
     }
 
     // -------------------------------------------------------------------------

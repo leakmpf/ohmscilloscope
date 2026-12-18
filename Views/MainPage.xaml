@@ -224,8 +224,8 @@
                                         <!-- Trigger Level Slider: accent-colored like the edge
                                              buttons and H-Pos, independent of the trigger channel -->
                                         <Slider Grid.Column="1"
-                                                Minimum="-3"
-                                                Maximum="3"
+                                                Minimum="{x:Static vm:OscilloscopeViewModel.MinTriggerLevelVolts}"
+                                                Maximum="{x:Static vm:OscilloscopeViewModel.MaxTriggerLevelVolts}"
                                                 Value="{Binding TriggerLevel, Mode=TwoWay}"
                                                 VerticalOptions="Center"
                                                 Style="{StaticResource OscSlider}"/>

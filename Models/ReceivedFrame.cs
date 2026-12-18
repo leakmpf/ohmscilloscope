@@ -9,7 +9,7 @@ public class ReceivedFrame
 {
     public int Rate { get; set; }
 
-    /// <summary>Samples per channel. Only the first <see cref="Count"/> entries are valid.</summary>
+    /// <summary>Samples per channel in volts. Only the first <see cref="Count"/> entries are valid.</summary>
     public float[][] Samples { get; set; } = [];
 
     /// <summary>Number of valid samples in each channel buffer.</summary>

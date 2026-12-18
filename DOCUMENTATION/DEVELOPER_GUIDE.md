@@ -2,7 +2,7 @@
 
 How the app is built, how data flows through it and how it talks to the device. The diagrams are written in [Mermaid](https://mermaid.js.org). GitHub renders them directly; in an editor you may need a Mermaid extension.
 
-The firmware lives in its own repository: [joe-mer/ohmsilloscope_mC](https://github.com/joe-mer/ohmsilloscope_mC). Everything said about it here refers to its `main` branch at commit `0c97b96` (2026-12-10).
+The app knows the device only through the [UDP protocol](#4-udp-protocol). How the device is built and how it measures is not part of this project: any device that follows the protocol works.
 
 ## Contents
 
@@ -21,20 +21,16 @@ The firmware lives in its own repository: [joe-mer/ohmsilloscope_mC](https://git
 
 ```mermaid
 flowchart LR
-    subgraph device["Device"]
-        probe["Analog board<br/>coupling mux, gain potis"] --> adc["ADS7853 ADC<br/>2 x 14 bit, 400 kSPS"]
-        adc -- "I2S / DMA" --> esp["ESP32-S3<br/>WiFi access point"]
-        esp -- "GPIO, I2C" --> probe
-    end
+    device["Device<br/>WiFi access point"]
     subgraph client["Windows PC or Android tablet"]
         app["OhmScilloscope app"]
     end
-    esp -- "sample stream, UDP 12345" --> app
-    app -- "configuration, UDP 12346" --> esp
-    esp -- "acknowledgement" --> app
+    device -- "sample stream, UDP 12345" --> app
+    app -- "configuration, UDP 12346" --> device
+    device -- "acknowledgement" --> app
 ```
 
-The device samples and streams without interpreting the signal. Trigger, scaling and drawing all happen in the app. Only gain and coupling are set on the device.
+The device sends samples together with their scale in volts and seconds. Trigger, scaling to the display and drawing all happen in the app. The app sets only the coupling and the [calibration](#calibration) factors on the device.
 
 ## 2. Getting started
 
@@ -52,19 +48,6 @@ Always pass `-f`, otherwise all target platforms are built. The Windows build do
 
 There is no test project. Errors are written to `results/errors.log` in the app data directory (`FileSystem.AppDataDirectory`).
 
-### Test without the analog board
-
-The firmware can generate its own signals. The switches are in `ohmszi/main/build_flags.h`:
-
-| Flag | Effect |
-|---|---|
-| `ADC_SIM` | Streams generated samples: a sine on channel 1, a square wave on channel 2. |
-| `SIM_DIODE_CURVE` | With `ADC_SIM`: a diode curve instead, for X-Y mode. |
-| `NO_HARDWARE_FLAG` | Skips the access to the gain potis, so RECONFIG succeeds without the board. |
-| `STATS` | Prints throughput and drop counters to the serial console once per second. |
-
-All four are switched on in the referenced commit. For real measurements, switch off the first three.
-
 ## 3. Code structure
 
 The app follows MVVM and uses the source generators of CommunityToolkit.Mvvm.
@@ -80,7 +63,7 @@ flowchart TB
         ViewModels["ViewModels<br/>OscilloscopeViewModel, ChannelViewModel,<br/>CursorViewModel, MeasureViewModel"]
     end
     subgraph service["Service layer"]
-        Services["Services<br/>UDP, acquisition engine,<br/>measurements, math, calibration, dialogs"]
+        Services["Services<br/>UDP, acquisition engine,<br/>measurements, math, dialogs"]
     end
     Models["Models<br/>plain data"]
     Helpers["Helpers<br/>UnitFormat, DisplayWindow, ErrorLogger, AppRes"]
@@ -101,7 +84,7 @@ flowchart TB
 | Folder | Content | Rule |
 |---|---|---|
 | `Models/` | Enums, records and simple data classes | No UI, no logic |
-| `Services/` | Network, trigger, measurements, math trace, calibration file, dialogs, file launcher | Knows neither ViewModels nor Views |
+| `Services/` | Network, trigger, measurements, math trace, dialogs, file launcher | Knows neither ViewModels nor Views |
 | `ViewModels/` | State and commands | Never colors, never a `Page` |
 | `Views/` | XAML with minimal code-behind | Only wiring |
 | `Converters/` | Turns state into colors | Registered in `App.xaml` |
@@ -137,13 +120,7 @@ The connection is opened once and lives as long as the app. The ViewModel create
 
 ## 4. UDP protocol
 
-This section describes the wire format as implemented on both sides. The relevant files are:
-
-| Topic | App | Firmware (`ohmszi/main/`) |
-|---|---|---|
-| Sample stream | `FrameAssembler.cs`, `OscilloscopeUdpService.cs` | `udp_outstream.c/.h`, `adc_streaming.c` |
-| Configuration | `OscilloscopeUdpService.cs` | `ohmszi_config.c`, `ohmszi_config_types.h` |
-| Access point | – | `wifi_ap.c/.h` |
+This section is the specification the device has to follow. In the app, `FrameAssembler.cs` and `OscilloscopeUdpService.cs` implement the sample stream, `OscilloscopeUdpService.cs` the configuration and the calibration.
 
 ### 4.1 Network
 
@@ -157,8 +134,8 @@ This section describes the wire format as implemented on both sides. The relevan
 | Port | Direction | Content |
 |---|---|---|
 | 12345 on the client | Device to app | [Sample frames](#42-sample-frame) |
-| 12346 on the device | App to device | [Configuration packet](#43-configuration-packet), [calibration requests](#48-gain-calibration-commands) |
-| Source port of the request | Device to app | [Acknowledgement](#44-acknowledgement), [calibration reply](#48-gain-calibration-commands) |
+| 12346 on the device | App to device | [Configuration packet](#43-configuration-packet), [calibration requests](#48-calibration-requests) |
+| Source port of the request | Device to app | [Acknowledgement](#44-acknowledgement), [calibration reply](#48-calibration-requests) |
 
 There is no handshake or keep-alive. UDP does not guarantee delivery: lost sample frames are detected but never sent again.
 
@@ -196,66 +173,46 @@ title Sample frame, bit offsets
 | 28 | 4 | `y_origin[1]` | `float32`, volts at count 0 of channel 2 |
 | 32 | 4 × n_pairs | samples | Alternating CH1 and CH2, each a `uint16` count |
 
-**The preamble** (`x_increment`, `y_increment`, `y_origin`) works like the waveform preamble of a lab scope (Rigol `:WAV:PRE?`, Tektronix `WFMOutpre?`). It is in physical units, so the app knows nothing about the hardware:
+**The preamble** (`x_increment`, `y_increment`, `y_origin`) works like the waveform preamble of a lab scope (Rigol `:WAV:PRE?`, Tektronix `WFMOutpre?`). It is in physical units, so the app needs to know nothing about the device:
 
 `volts at the input = count × y_increment + y_origin`
 
-The app stores `normalized = volts / 2.5 V` (`ChannelData.ReferenceVolts`), so trigger, drawing, cursors and measurements keep working in one unit. The firmware computes the preamble from the input range the channel runs with, the gain the poti actually gives and the stored calibration factor (`channel_scale.c`). A trace therefore keeps its height in volts when the range changes; only Volt/Div sizes it. The range itself is chosen by the device ([4.9](#49-auto-range)); the app never sets one.
+The device sends the preamble that is valid for the samples of the same frame, with all its own corrections and the calibration factor included. It may change from frame to frame: a trace keeps its height in volts, only Volt/Div sizes it.
 
-With the 14-bit ADS7853 (offset binary, 2.5 V reference) and an input divider of 10 in front of an amplifier of gain *G*:
+The app stores `normalized = volts / 2.5 V` (`ChannelData.VoltsPerUnit`), so trigger, drawing, cursors and measurements work in one unit. The 2.5 V are a display unit of the app: ±1.0 fills the display at the default 0.5 V/div.
 
-`y_increment = 2.5 V / 8192 × 10 / G × factor` and `y_origin = −8192 × y_increment`
+**The sample rate is part of the preamble** (`x_increment`). The app takes it from every frame and has no default of its own.
 
-| Range | Feedback steps | Wiper | Gain *G* | Full scale at the input | `y_increment` |
-|---|---|---|---|---|---|
-| 24 V | 0 | 1023 | 1.00 | ±25.0 V | 3.05 mV |
-| 10 V | 63 | 960 | 2.40 | ±10.4 V | 1.27 mV |
-| 5 V | 171 | 852 | 4.80 | ±5.21 V | 636 µV |
-| 2 V | 495 | 528 | 12.0 | ±2.08 V | 254 µV |
-| 1 V | 1023 (clamped) | 0 | 23.7 | ±1.05 V | 129 µV |
-
-The range is mapped to 2.4 V at the ADC (`DP_GAIN_CALC_ZERO_VOLTAGE`), so the full scale is about 4 % larger than the range. The feedback resistor is the part between terminal A and the wiper, so the wiper register is `1023 − steps` (`DP_FEEDBACK_IS_R_AW` in `digital_poti.h`). Evidence: the board's former hand-tuned table raised the wiper with the range (1 V → 230 … 10 V → 1023). If a trace still changes height with the range on the bench, set the switch to 0.
-
-**The sample rate is part of the preamble** (`x_increment`). The app takes it from every frame; `OscilloscopeUdpService.SampleRateHz` is only the value until the first frame arrives.
-
-**Example**, the first frame after boot (24 V on both channels): `05 00 CD AD` `00 00 00 00` `68 01` `01 00` `AC C5 27 36` …, which is magic, frame 0, 360 pairs, the discontinuity flag and 2.5 µs.
-
-**Data rate:** at 400 000 pairs per second the device sends about 1111 frames per second, one every 0.9 ms. That is 13.1 Mbit/s of UDP payload.
+**Example**, a first frame after boot with 1 µs between samples: `05 00 CD AD` `00 00 00 00` `68 01` `01 00` `BD 37 86 35` …, which is magic, frame 0, 360 pairs, the discontinuity flag and 1 µs.
 
 ### 4.3 Configuration packet
 
-9 bytes, sent when the user presses RECONFIG.
+5 bytes, sent when the user presses RECONFIG. It holds the coupling only.
 
 ```mermaid
 packet-beta
 title Configuration packet, bit offsets
-0-31: "magic = 0xCF000001"
-32-47: "range1"
-48-63: "range2"
-64-71: "mux_flags"
+0-31: "magic = 0xCF000006"
+32-39: "coupling"
 ```
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 4 | `magic` | `0xCF000001` |
-| 4 | 2 | `range1` | `0` = auto-range, or a fixed input range of channel 1 in volts |
-| 6 | 2 | `range2` | `0` = auto-range, or a fixed input range of channel 2 in volts |
-| 8 | 1 | `mux_flags` | Bits 1:0 coupling of channel 1, bits 3:2 coupling of channel 2 |
+| 0 | 4 | `magic` | `0xCF000006` |
+| 4 | 1 | `coupling` | Bits 1:0 coupling of channel 1, bits 3:2 coupling of channel 2 |
 
-Coupling is `0` for DC and `2` for AC. The values 1 and 3 were the former 50 Ω modes; the device rejects them. This leaves four valid values for `mux_flags`:
+Coupling is `0` for DC and `2` for AC; `1` and `3` are invalid. This leaves four valid values:
 
-| `mux_flags` | Channel 1 | Channel 2 |
+| `coupling` | Channel 1 | Channel 2 |
 |---|---|---|
 | `0x00` | DC | DC |
 | `0x02` | AC | DC |
 | `0x08` | DC | AC |
 | `0x0A` | AC | AC |
 
-**How AC works.** Board v3 switches each channel with an ADG704 (`analog_mux.c`): S1 (A1 = 0) is the divider output (DC), S3 (A1 = 1) the same node behind a 4.7 µF capacitor (C5 for channel 1, C8 for channel 2). A0 is tied to ground. The MUX side of the capacitor has no resistor to VGND, so on this board AC does not remove an offset, see [Known limitations](#10-known-limitations).
+**Example**, channel 1 DC, channel 2 AC: `06 00 00 CF` `08`.
 
-The app always sends `0` for both ranges: the device picks the range from the signal ([4.9](#49-auto-range)) and reports the resulting scale in every sample frame. So the app holds no board-specific gain values, and a new board only needs new firmware. A fixed range (1 V to 1000 V) is still accepted, for tests with `config_test.py` or `udp_reader.py`; it turns auto-range off for that channel until the next RECONFIG with `0`. The device boots with auto-range on and 24 V on both channels, so the scale is right from the first frame. The gain correction is stored in the device ([4.8](#48-gain-calibration-commands)).
-
-**Example**, auto-range on both channels, channel 1 DC, channel 2 AC: `01 00 00 CF` `00 00` `00 00` `08`.
+The magics `0xCF000001` and `0xCF000003` to `0xCF000005` belonged to earlier packets. Do not use them again.
 
 ### 4.4 Acknowledgement
 
@@ -268,43 +225,41 @@ title Acknowledgement, bit offsets
 32-39: "status"
 ```
 
-| Status | Firmware | App (`ConfigStatus`) | Meaning |
-|---|---|---|---|
-| 0 | `CFG_OK` | `Ok` | Settings applied |
-| 1 | `CFG_ERR_INVALID` | `Invalid` | Range the device does not support, or invalid coupling bits |
-| 2 | `CFG_ERR_BUSY` | `Busy` | The ADC task did not pause within 500 ms. Nothing was changed. |
-| 3 | `CFG_ERR_POTI` | `PotiFailed` | Writing or reading back a poti failed after three tries |
-| 4 | `CFG_ERR_MUX` | `MuxFailed` | Setting the coupling switch failed |
-| 5 | `CFG_ERR_NO_HW` | `NoHardware` | Potis or coupling switch were not found at boot |
-| 6 | `CFG_ERR_STORAGE` | `StorageFailed` | Only in the [calibration reply](#48-gain-calibration-commands): NVS could not be read or written |
+| Status | App (`ConfigStatus`) | Meaning |
+|---|---|---|
+| 0 | `Ok` | Settings applied |
+| 1 | `Invalid` | Invalid coupling bits |
+| 2 | `Busy` | The device could not pause its stream in time. Nothing was changed. |
+| 3 | `ApplyFailed` | The device could not apply the settings |
+| 4 | `CouplingFailed` | The device could not switch the coupling |
+| 5 | `NotReady` | The device did not start up correctly |
+| 6 | `StorageFailed` | Only in the [calibration reply](#48-calibration-requests): the factor could not be read or stored |
 
 The app adds three results of its own that never appear on the wire: `NoAck` (100), `SendFailed` (101) and `AlreadyRunning` (102).
-
-Older firmware sends only the 4-byte magic. The app treats this as `Ok`.
 
 ### 4.5 Connection and streaming
 
 ```mermaid
 sequenceDiagram
     participant App
-    participant ESP as ESP32-S3
+    participant Device
 
     Note over App: listens on UDP 12345 from startup
-    App->>ESP: the PC or tablet joins the WiFi network
-    ESP->>App: IP address by DHCP
-    Note over ESP: stream target = this address, start ADC
-    ESP->>App: frame n, discontinuity = 1
-    loop about every 0.91 ms
-        ESP->>App: frame n+1, n+2, ...
+    App->>Device: the PC or tablet joins the WiFi network
+    Device->>App: IP address by DHCP
+    Note over Device: stream target = this address
+    Device->>App: frame n, discontinuity = 1
+    loop stream
+        Device->>App: frame n+1, n+2, ...
     end
     Note over App: live as soon as a frame arrived within the last 500 ms
     App--xESP: client leaves the network
-    Note over ESP: stop sending, stop the ADC after 5 s
+    Note over Device: stop sending
     Note over App: no frame for 500 ms: not live, red border
 ```
 
 - The device streams as soon as a client has an IP address. The app does not need to ask for it.
-- Every configuration packet with the right size and magic also makes its sender the stream target, even if its values are rejected. This covers clients with a static IP address.
+- Every configuration packet with the right size and magic makes its sender the stream target, even if its values are rejected. This covers clients with a static IP address.
 - `frame_id` keeps counting across reconnects and RECONFIG.
 
 States of the streaming task on the device:
@@ -314,7 +269,7 @@ stateDiagram-v2
     [*] --> Waiting
     Waiting --> Streaming: client got an IP address<br/>or sent a configuration
     Streaming --> Waiting: client left
-    Streaming --> Streaming: new configuration, or more than 200 ms behind<br/>drop old samples, set discontinuity
+    Streaming --> Streaming: new configuration, or too far behind<br/>drop old samples, set discontinuity
 ```
 
 If the WiFi transmit buffers are full, the device repeats the same frame with the same `frame_id`.
@@ -326,30 +281,18 @@ sequenceDiagram
     actor User
     participant VM as OscilloscopeViewModel
     participant UDP as OscilloscopeUdpService
-    participant Cfg as ESP config task
-    participant ADC as ESP ADC task
+    participant Device
 
     User->>VM: RECONFIG
     VM->>UDP: SendConfigAndWaitAckAsync(...)
-    UDP->>Cfg: configuration packet (9 bytes) to port 12346
+    UDP->>Device: configuration packet (5 bytes) to port 12346
     Note over UDP: waits up to 3 s
     alt wrong size or magic
-        Note over Cfg: ignored, no answer
+        Note over Device: ignored, no answer
         UDP-->>VM: NoAck after 3 s
-    else values invalid or hardware missing
-        Cfg->>UDP: ACK with status 1 or 5
-        UDP-->>VM: Invalid or NoHardware
-    else valid
-        Cfg->>ADC: request pause
-        alt ADC task paused within 500 ms
-            ADC-->>Cfg: at checkpoint
-            Note over Cfg: mark old samples as outdated,<br/>write potis, set coupling, settle for 5 ms
-            Cfg->>ADC: resume
-            Cfg->>UDP: ACK with status 0, 3 or 4
-        else timeout
-            Cfg->>ADC: cancel request
-            Cfg->>UDP: ACK with status 2
-        end
+    else
+        Note over Device: check and apply the settings,<br/>mark old samples as outdated
+        Device->>UDP: ACK with status
         Note over UDP: on Ok: FrameAssembler.Reset()
         UDP-->>VM: ConfigStatus
     end
@@ -385,59 +328,37 @@ A discontinuity makes the engine discard the running capture, so a picture never
 
 Frames that the device skips on purpose leave no gap in `frame_id`, because only sent frames are counted. The discontinuity flag is the only sign of them.
 
-### 4.8 Gain calibration commands
+### 4.8 Calibration requests
 
-The calibration factors are stored in the device's NVS (namespace `ohmszi_cal`). `SCALE_CAL_PER_RANGE` in `channel_scale.h` decides how many:
+The device stores one factor per channel and multiplies it into `y_increment` and `y_origin` of the frame preamble. Factors are thousandths: `1000` = ×1.000, valid from `500` to `2000`. A device without a stored factor uses and reports `1000`.
 
-| `SCALE_CAL_PER_RANGE` | Factors | NVS key | `range` in CAL_GET / CAL_SET |
-|---|---|---|---|
-| `0` (current) | One per channel, for all ranges | `c0`, `c1` | Checked, then ignored: every range reads and writes the same factor |
-| `1` | One per channel and range | `c0_r24` etc. | Selects the factor |
-
-The keys differ, so switching keeps the factors of the other mode. The commands are the same in both modes, so the app works with either. The app reads and writes the factors over the configuration port; it stores nothing itself. Factors are thousandths: `1000` = ×1.000, valid from `500` to `2000`.
-
-**CAL_GET**, 7 bytes: read the factor of one channel and range.
+**CAL_GET**, 5 bytes: read the factor of one channel.
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 4 | `magic` | `0xCF000003` |
+| 0 | 4 | `magic` | `0xCF000007` |
 | 4 | 1 | `channel` | `0` = channel 1, `1` = channel 2 |
-| 5 | 2 | `range` | Input range in volts, or `0` = the range the channel runs with now |
 
-**CAL_SET**, 9 bytes: store the factor of one channel and range.
+**CAL_SET**, 7 bytes: store the factor of one channel.
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 4 | `magic` | `0xCF000004` |
+| 0 | 4 | `magic` | `0xCF000008` |
 | 4 | 1 | `channel` | `0` or `1` |
-| 5 | 2 | `range` | Input range in volts |
-| 7 | 2 | `factor` | Thousandths, 500 to 2000 |
+| 5 | 2 | `factor` | Thousandths, 500 to 2000 |
 
-**Reply** to both, 10 bytes, sent to the address and port the request came from:
+**Reply** to both, 8 bytes, sent to the address and port the request came from:
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 4 | `magic` | `0xCF000005` |
-| 4 | 1 | `status` | `0` Ok, `1` invalid channel, range or factor, `6` NVS failed (see [4.4](#44-acknowledgement)) |
+| 0 | 4 | `magic` | `0xCF000009` |
+| 4 | 1 | `status` | `0` Ok, `1` invalid channel or factor, `6` storage failed |
 | 5 | 1 | `channel` | As requested |
-| 6 | 2 | `range` | As requested; for a CAL_GET with `0` the range in use |
-| 8 | 2 | `factor` | The factor stored now; `1000` if none was ever stored |
+| 6 | 2 | `factor` | The factor stored now |
 
-A factor for the range a channel runs with applies to the preamble of the next frame. The counts do not change, so the device neither pauses the ADC nor flushes its buffer. A calibration request does not make the device stream to the sender; only RECONFIG does.
+A new factor applies from the next frame on and survives a restart of the device. A calibration request does not interrupt the stream and does not make its sender the stream target.
 
-**Example**, store ×1.025 for channel 1 on the 2 V range: `04 00 00 CF` `00` `02 00` `01 04`; reply `05 00 00 CF` `00` `00` `02 00` `01 04`.
-
-
-### 4.9 Auto-range
-
-The device chooses each channel's input range itself (`autorange.c`), so the app has no gain setting.
-
-- **Statistics.** The ADC task passes every DMA block to `autorange_feed()` after the byte swap. It keeps the minimum, the maximum and the number of clipped samples (within 32 codes of 0 or 16383) per channel.
-- **Decision**, every 50 ms, from the ranges 1, 2, 5, 10 and 24 V:
-  - 3 or more clipped samples: one range up at once.
-  - The peak (from the ADC midpoint, so a DC offset counts) fits into 70 % of the full scale of a smaller range for 6 windows in a row (300 ms): down to the smallest such range, possibly several steps.
-- **Switching** goes through `ohmszi_config_auto_set_ranges()`, the same pause/flush/apply path as RECONFIG, guarded by one mutex. It writes the poti and the preamble scale, flags a discontinuity and logs `AUTORANGE: CH1 24 -> 5 V, …`. The window after a switch is discarded.
-- **A channel with a fixed range** (RECONFIG with a range other than 0) is left alone.
+**Example**, store ×1.025 for channel 1: `08 00 00 CF` `00` `01 04`; reply `09 00 00 CF` `00` `00` `01 04`.
 
 ## 5. Information flows
 
@@ -445,10 +366,7 @@ The device chooses each channel's input range itself (`autorange.c`), so the app
 
 ```mermaid
 flowchart TD
-    subgraph esp["ESP32-S3"]
-        dma["I2S DMA<br/>blocks of 512 samples"] -- "adc_buffer_copy_task" --> ring["Ring buffer in PSRAM<br/>2 M samples"]
-        ring -- "udp_server_task" --> frame["Sample frame"]
-    end
+    frame["Sample frame<br/>from the device"]
     subgraph receive["Receive task"]
         socket["UdpReceiver<br/>socket buffer 4 MB"]
     end
@@ -477,7 +395,7 @@ flowchart TD
 |---|---|---|
 | `byte[]` | One datagram | New for every packet |
 | `RawFrame` | Counts and preamble of both channels | New for every packet |
-| `ReceivedFrame` | Normalized samples (volts at the input / 2.5 V) and the sample rate | **Reused.** Valid only during the event call |
+| `ReceivedFrame` | Normalized samples (volts / 2.5 V) and the sample rate | **Reused.** Valid only during the event call |
 | `AcquisitionResult` | One finished capture | New for every capture, owns its arrays |
 | `ChannelData` | The samples on the display | Lives as long as the ViewModel |
 
@@ -517,12 +435,12 @@ Where each setting goes:
 | Time/Div, trigger channel, trigger level | ✓ | ✓ | |
 | Edge, holdoff | | ✓ | |
 | Coupling | | | ✓ with RECONFIG |
-| Gain correction | | | |
+| Calibration factor | | | ✓ at once |
 | Cursor positions | ✓ | | |
 | Math operation, sources, scale, position | ✓ | | |
 | Cursor and measure source | | | |
 
-The cursor and measure sources only change readouts in the control panel. The gain correction goes to `OscilloscopeUdpService` and acts on the samples before the engine sees them, see [Gain calibration](#gain-calibration).
+The cursor and measure sources only change readouts in the control panel.
 
 ### 5.3 Acquisition mode and border color
 
@@ -592,7 +510,7 @@ flowchart LR
 
 `OscilloscopeDrawable` converts a sample into a vertical position:
 
-`y = center − sample × 2.5 V / VoltDiv × height / 10 − offset × height / 10`
+`y = center − sample × VoltsPerUnit / VoltDiv × height / 10 − offset × height / 10`
 
 Every path point is a native call on Android. With more than two samples per pixel column, `TraceDecimator` therefore keeps only the minimum and maximum of each column, so that short peaks stay visible. The X-Y trace is limited to 8000 points.
 
@@ -603,22 +521,20 @@ The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`Contro
 The `AskAi` menu ("✦ Ask AI") lets the user ask the scope assistant anything. `AskAiViewModel` keeps the conversation and answers with `AskAI.mp4` from `Resources/Raw`, opened through `IFileLauncher` in the system player. The answer ships with the app, so it works on the scope's WiFi without internet.
 
 - **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
-- **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the input (`sample × ChannelData.ReferenceVolts`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 16 LSB peak-to-peak; frequency needs two rising edges on screen.
-- **Vpp avg** is the mean Vpp of the last 32 captures (`PeakToPeakAverageCount`), shown with four significant digits for calibration. The main ViewModel calls `NotifyNewCapture()` before it redraws a new capture, so other redraws of the same capture (time base, H-Pos, Volt/Div) do not count it twice. The average starts again when the menu opens, or when the source channel, the number of visible samples or the sample rate changes. The start of the visible part is not checked, because it moves with the trigger point of every capture.
+- **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the input (`sample × ChannelData.VoltsPerUnit`), like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 5 mV peak-to-peak; frequency needs two rising edges on screen.
+- **Vpp avg** is the mean Vpp of the last 32 captures (`PeakToPeakAverageCount`), shown with four significant digits. The main ViewModel calls `NotifyNewCapture()` before it redraws a new capture, so other redraws of the same capture (time base, H-Pos, Volt/Div) do not count it twice. The average starts again when the menu opens, or when the source channel, the number of visible samples or the sample rate changes. The start of the visible part is not checked, because it moves with the trigger point of every capture.
 - **`CursorViewModel`** keeps the cursor positions in screen divisions. X readouts are times relative to H-Pos, Y readouts are `(position − channel offset) × Volt/Div` of the source channel, chosen with one button per channel (`Choices`, `SelectChannelCommand`). Each cursor has its own switch (`IsX1Visible` … `IsY2Visible`, all off at start) and stays on screen when the menu closes, so the drawable reads one `ShowCursor…` flag per cursor. A hidden cursor has no readout; a difference needs both cursors of its pair.
 - **`MathViewModel`** computes the math trace with `WaveformMath.Compute()` into `ChannelData.MathSamples`. Unlike the channels these samples are in volts (V² for a product), so the drawable scales them only by the math scale (`DisplaySettings.MathUnitsPerDiv`). The trace is computed again for each new capture (`OscilloscopeViewModel.LoadAcquisitionResult`) and when operation, source or the on/off switch change. Scale and position only redraw. The buffer is reused while its length stays the same, and nothing is computed while math is off. Any channel can be a source, also a hidden one. Like the cursors, the trace stays on screen after the menu closes.
 - Measure and cursor menus work in Y-T mode only. Both sources can only be visible channels (`ChannelSourceViewModel`).
 - `OscilloscopeViewModel.Invalidate()` refreshes both readouts together with each redraw. The measurement runs only while its menu is open, because it runs on the main thread.
 
-### Gain calibration
+### Calibration
 
-Component tolerances make each board read its inputs a little too high or too low, and the error differs between the input ranges. The **Gain Cal** soft key opens the `Calibration` menu. The device stores one factor per channel, or one per channel and input range (`SCALE_CAL_PER_RANGE`, see [4.8](#48-gain-calibration-commands)), from ×0.500 to ×2.000 in steps of 0.001. The menu shows, per channel, the range auto-range chose (`CalibrationRangeVolts`, read-only) and edits the factor the device uses for it (`GainCorrection`). To check or calibrate another range, the user changes the signal amplitude until the device switches to it.
+The **Calibration** soft key opens a menu with one correction factor per channel (`ChannelViewModel.CalibrationFactor`), from ×0.500 to ×2.000 in steps of 0.001. It matches the display to a known signal. A device that needs no correction stays at ×1.000.
 
-- **Where it is stored.** In the device's NVS, see [4.8](#48-gain-calibration-commands). The app stores nothing, so the calibration stays with the board it belongs to, whichever tablet connects.
-- **Where it acts.** In the device: it is part of `y_increment` in the frame preamble. The app never applies a factor; it converts every frame with its preamble. Trigger, display, cursors and measurements therefore all see the corrected values.
-- **Which factor acts.** The channel's one factor, or the one of the range the channel runs with. A changed factor applies from the next frame on; a stopped trace is not rescaled.
-- **Reading.** While the menu is open, `OscilloscopeViewModel.PollCalibrationAsync()` asks every 500 ms for the range each channel runs with and its factor (`OscilloscopeUdpService.ReadCurrentCalibrationAsync()`, a CAL_GET with range 0). Until both are known the factor shows `—` and its < > buttons are off. A failed request shows why in `CalibrationStatusText` and is retried with the next poll. Closing the menu stops the polling.
-- **Writing.** < >, Reset and the entry call `ChannelViewModel.RequestGainCorrection()`. The channel shows the new factor at once and raises `GainCorrectionRequested` with the range shown; the main ViewModel writes it for that range (`WriteCalibrationAsync()`) and shows the factor of the reply, which is what the device stored. If a write fails, the factor shows `—`. Quick taps send one request each; a reply that is older than the newest write of the channel, or arrives after the range changed, is ignored. The poll skips a channel while one of its writes is in flight.
+- **Where it is stored and acts.** In the device, see [4.8](#48-calibration-requests). The app stores nothing and never applies a factor itself; it converts every frame with its preamble. Trigger, display, cursors and measurements therefore all see the corrected values, and the calibration stays with the device, whichever tablet connects. A stopped trace is not rescaled.
+- **Reading.** While the menu is open, `OscilloscopeViewModel.PollCalibrationAsync()` reads the factors every 500 ms. Until a factor is known it shows `—` and its < > buttons are off. A failed request shows why in `CalibrationStatusText` and is retried with the next poll.
+- **Writing.** < >, Reset and the entry show the new factor at once and raise `CalibrationFactorRequested`. The main ViewModel writes it (`WriteCalibrationAsync()`) and shows the factor of the reply, which is what the device stored. If a write fails, the factor shows `—`. A reply that is older than the newest write of the channel is ignored, and the poll skips a channel while one of its writes is in flight.
 - **Requests and RECONFIG** share one lock in `OscilloscopeUdpService`, so a reply always belongs to the request in flight. A calibration request waits up to 5 s for the lock and 1 s for its reply; RECONFIG waits up to 1.5 s for the lock, so a poll in flight does not reject it.
 
 ## 7. Threading
@@ -793,7 +709,7 @@ classDiagram
         +ShowHoldoffEntryCommand
         +CommitHoldoffEntryCommand
         -ConnectToOscilloscope()
-        -SaveCalibrationAsync() Task
+        -PollCalibrationAsync(CancellationToken) Task
         -PushEngineSettings()
         -CanShowResult() bool
         -OnResultReady(AcquisitionResult)
@@ -807,12 +723,11 @@ classDiagram
         +float PositionOffset
         +float OffsetSliderValue
         +CouplingMode Coupling
-        +ushort CalibrationRangeVolts
         +float VoltDivVolts
         +float VoltDivSliderLogValue
-        +float GainCorrection
-        +bool IsGainCorrectionKnown
-        +event GainCorrectionRequested(ChannelViewModel, ushort, float)
+        +float CalibrationFactor
+        +bool IsCalibrationFactorKnown
+        +event CalibrationFactorRequested(ChannelViewModel, float)
         +ToggleVisibilityCommand
         +OffsetDragCompletedCommand
         +SetCouplingCommand
@@ -820,14 +735,13 @@ classDiagram
         +DecreaseVoltDivCommand
         +ShowVoltDivEntryCommand
         +CommitVoltDivEntryCommand
-        +IncreaseGainCorrectionCommand
-        +DecreaseGainCorrectionCommand
-        +ShowGainCorrectionEntryCommand
-        +CommitGainCorrectionEntryCommand
-        +ResetGainCorrectionCommand
-        +SetGainCorrection(float factor)
-        -RequestGainCorrection(float factor)
-        +ClampGainCorrection(float factor)$ float
+        +IncreaseCalibrationFactorCommand
+        +DecreaseCalibrationFactorCommand
+        +ShowCalibrationFactorEntryCommand
+        +CommitCalibrationFactorEntryCommand
+        +ResetCalibrationFactorCommand
+        +SetCalibrationFactor(float factor)
+        +ClampCalibrationFactor(float factor)$ float
         +NextVisibleIndex(IReadOnlyList~ChannelViewModel~ channels, int start)$ int?
         -QuantizeVoltDiv(float volts, bool roundUp)$ float
     }
@@ -933,7 +847,6 @@ Not shown: properties that only derive a text or flag for the view, such as `Tim
 ```mermaid
 classDiagram
     class OscilloscopeUdpService {
-        +int SampleRateHz$
         +int DataPort$
         +uint AckMagic$
         +bool IsDataLive
@@ -944,8 +857,8 @@ classDiagram
         +Start()
         +Stop()
         +SendConfigAndWaitAckAsync(CouplingMode ch1, CouplingMode ch2) Task~ConfigStatus~
-        +ReadCurrentCalibrationAsync(int channelIndex) Task~CalibrationReply~
-        +WriteCalibrationAsync(int channelIndex, ushort rangeVolts, float factor) Task~CalibrationReply~
+        +ReadCalibrationAsync(int channelIndex) Task~CalibrationReply~
+        +WriteCalibrationAsync(int channelIndex, float factor) Task~CalibrationReply~
         +Dispose()
         -HandleFrameReady(RawFrame)
         -MonitorDataLiveStatus(CancellationToken) Task
@@ -1007,7 +920,7 @@ classDiagram
         -float[][] _postBuffer
         +event ResultReady(AcquisitionResult)
         +Func~bool~ ShouldBuildResult
-        +AcquisitionEngine(int channelCount, int sampleRateHz, AcquisitionSettings settings)
+        +AcquisitionEngine(int channelCount, AcquisitionSettings settings)
         +Configure(AcquisitionSettings settings)
         +RequestReset()
         +FeedSamples(ReceivedFrame frame)
@@ -1096,7 +1009,7 @@ classDiagram
         +float TriggerSubSampleOffset
     }
     class ChannelData {
-        +float ReferenceVolts$
+        +float VoltsPerUnit$
         +int ChannelCount
         +int RateHz
         +float[] MathSamples
@@ -1147,7 +1060,6 @@ classDiagram
     class CalibrationReply {
         <<record struct>>
         +ConfigStatus Status
-        +ushort RangeVolts
         +float Factor
     }
     class ControlPanel {
@@ -1205,9 +1117,9 @@ classDiagram
         Ok = 0
         Invalid = 1
         Busy = 2
-        PotiFailed = 3
-        MuxFailed = 4
-        NoHardware = 5
+        ApplyFailed = 3
+        CouplingFailed = 4
+        NotReady = 5
         StorageFailed = 6
         NoAck = 100
         SendFailed = 101
@@ -1281,7 +1193,6 @@ classDiagram
         +FormatSquareVoltDiv(float squareVolts)$ string
         +FormatSi(double value, string unit)$ string
         +FormatPercent(double percent)$ string
-        +FormatRangeVolts(float volts)$ string
         +FormatFactor(float factor)$ string
         +ParseFactor(string text)$ float?
         +ParseSeconds(string text)$ float?
@@ -1395,7 +1306,7 @@ Extend the `AcquisitionSettings` record, apply it in the constructor and in `App
 
 ### Change the protocol
 
-Always change app and firmware together. If the frame layout changes, also change `FRAME_MAGIC` and `FrameAssembler.FrameMagic`. Old versions then show up as `invalid` packets instead of wrong pictures.
+Always change app and device together. If the frame layout changes, also change `FrameAssembler.FrameMagic`. Old versions then show up as `invalid` packets instead of wrong pictures.
 
 ### Add more channels
 
@@ -1403,19 +1314,12 @@ Changing `ChannelCount` is not enough. Two channels are fixed in the frame layou
 
 ## 10. Known limitations
 
-- **Some losses inside the device are invisible.** If the device drops a DMA block because its queue or ring buffer is full, it only counts this (`dma_queue_drops`, `ring_overflow_count`). The stream then contains a gap without a discontinuity flag.
+- **Some losses inside the device are invisible.** If the device loses samples without setting the discontinuity flag, the app cannot see the gap.
 - **Short dropout after a quick device restart.** If the device restarts before it has sent 1000 frames, the app treats the new frames as late until they pass the last known `frame_id`. This takes less than a second.
 - **Measurements run on the main thread.** At slow time bases the screen holds millions of samples. With the measure menu open, every new capture and every change of Time/Div or H-Pos measures all of them again.
-- **The math trace is computed on the main thread.** While math is on, every new capture computes it over the whole capture buffer, not only the visible part. At 1 s/div these are 4 million samples per capture.
+- **The math trace is computed on the main thread.** While math is on, every new capture computes it over the whole capture buffer, not only the visible part. At slow time bases these are millions of samples per capture.
 - **No measurements, cursors or trigger on the math trace.** Their sources are channels only.
-- **No offset correction.** The calibration corrects the gain, but not a zero offset.
-- **One factor for all ranges is a compromise.** With `SCALE_CAL_PER_RANGE 0`, the poti's resistance tolerance (R_AB ±20 %) and the wiper resistance change the gain differently on each range, so one factor may fit one range better than the others. Set the switch to 1 if the ranges disagree by more than you accept.
-- **The scale is computed, not measured.** The firmware derives `y_increment` from the nominal resistor values and the wiper it set (`dp_steps_input_per_adc()`). If the wiring differs from that formula, the trace changes height when auto-range switches; `DP_FEEDBACK_IS_R_AW` covers the side of the wiper, the gain correction covers tolerances (the poti's R_AB alone is ±20 %), but neither covers a wrong formula.
-- **AC coupling on board v3 does not remove an offset.** Nothing connects the MUX side of C5 / C8 to VGND. In DC mode that node floats and follows the input's DC through the capacitor; after switching to AC it still holds that level, and with no resistor to discharge it, the offset stays. Fix on the board: a resistor from S3 of each MUX to VGND.
-- **Auto-range reacts after the fact.** A single event larger than the range clips before the range goes up; the next window is right. A signal that jumps between amplitudes makes the range follow with up to 300 ms delay downwards.
-- **A switch disturbs both channels.** The ADC pauses for one switch of either channel, about 5–10 ms, and the frames carry a discontinuity. The engine drops the running capture.
-- **Calibration follows the signal.** The menu shows the range the device chose. To check or calibrate a range, the input amplitude must make auto-range choose it.
+- **No offset correction.** The calibration scales a channel, but does not correct a zero offset.
 - **Calibration needs the device.** Without a connection the calibration menu shows `—` and cannot change anything.
-- **The trigger level slider reaches ±7.5 V.** It spans ±3.0 normalized, so on the ranges above 5 V the top of the range cannot be a trigger level.
+- **The trigger level slider reaches ±7.5 V.** It spans ±3.0 normalized. Signals can be larger, but the trigger level cannot follow them.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.
-- **`python_helper/config_test.py` in the firmware repository is outdated.** It expects the old frame magic `0xADCD0003`, so its stream monitor sees no frames, and it knows no calibration commands. It also offers the 50 Ω modes that the device rejects. `udp_reader.py` is up to date.

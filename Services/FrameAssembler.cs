@@ -17,7 +17,7 @@ public class FrameAssembler
     private const uint   FrameMagic        = 0xADCD0005;   // 1.4 KB unfragmented frames with preamble
     private const int    HeaderSize        = 32;
     private const int    MaxPairs          = 360;          // 32 + 360 × 4 = 1472 bytes, one 1500-byte MTU
-    private const int    RestartThreshold  = 1000;         // frames; a jump back further = ESP restarted
+    private const int    RestartThreshold  = 1000;         // frames; a jump back further = device restarted
     private const ushort FlagDiscontinuity = 0x0001;
 
     private readonly object _lock = new();
@@ -95,7 +95,7 @@ public class FrameAssembler
                 }
                 else if (delta <= -RestartThreshold)
                 {
-                    discontinuity = true;                    // the ESP restarted its counter
+                    discontinuity = true;                    // the device restarted its counter
                 }
             }
             else

@@ -3,7 +3,7 @@ namespace ohmscilloscope.Models;
 /// <summary>
 /// The counts and the preamble of one stream packet, as decoded by <see cref="Services.FrameAssembler"/>.
 /// <see cref="Services.OscilloscopeUdpService"/> converts them into a <see cref="ReceivedFrame"/>.
-/// The preamble is in physical units, so the app needs to know nothing about the hardware:
+/// The preamble is in physical units, so the app needs to know nothing about the device:
 /// volts = count × YIncrement + YOrigin.
 /// </summary>
 public class RawFrame

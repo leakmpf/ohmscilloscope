@@ -51,9 +51,9 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     private readonly IDialogService _dialogService;
 
-    // Gain calibration in the device: the newest write and the writes in flight per channel, so
+    // Calibration in the device: the newest write and the writes in flight per channel, so
     // neither an older reply nor a read that crossed a write overwrites a newer value; and the
-    // loop that follows the device's range while the calibration menu is open.
+    // loop that reads the factors while the calibration menu is open.
     private const int CalibrationPollMs = 500;
     private readonly int[] _calibrationWriteIds     = new int[ChannelCount];
     private readonly int[] _calibrationWritesActive = new int[ChannelCount];
@@ -241,8 +241,8 @@ public partial class OscilloscopeViewModel : ObservableObject
         for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
         {
             var channel = new ChannelViewModel(channelIndex);
-            channel.PropertyChanged         += OnChannelPropertyChanged;
-            channel.GainCorrectionRequested += OnGainCorrectionRequested;
+            channel.PropertyChanged            += OnChannelPropertyChanged;
+            channel.CalibrationFactorRequested += OnCalibrationFactorRequested;
             Channels.Add(channel);
 
             Display.ChannelVoltScale[channelIndex] = channel.VoltDivVolts;
@@ -286,7 +286,7 @@ public partial class OscilloscopeViewModel : ObservableObject
     {
         Measurements.IsActive = value == ControlPanel.Measure;
 
-        // Range and factors live in the device: follow them while the menu is open.
+        // The factors live in the device: read them while the menu is open.
         _calibrationPoll?.Cancel();
         _calibrationPoll = null;
         if (value == ControlPanel.Calibration)
@@ -408,7 +408,6 @@ public partial class OscilloscopeViewModel : ObservableObject
         if (_udpService == null)
             return;
 
-        // Coupling only: the device picks the input range itself (auto-range).
         var status = await _udpService.SendConfigAndWaitAckAsync(Channels[0].Coupling, Channels[1].Coupling);
 
         if (status == ConfigStatus.Ok)
@@ -421,9 +420,9 @@ public partial class OscilloscopeViewModel : ObservableObject
         {
             ConfigStatus.Invalid        => "The device rejected the settings.",
             ConfigStatus.Busy           => "The device was busy. Please try again.",
-            ConfigStatus.PotiFailed     => "The gain potentiometer did not respond.",
-            ConfigStatus.MuxFailed      => "The coupling switch failed.",
-            ConfigStatus.NoHardware     => "Device hardware not ready (check the ESP boot log).",
+            ConfigStatus.ApplyFailed    => "The device could not apply the settings.",
+            ConfigStatus.CouplingFailed => "The device could not switch the coupling.",
+            ConfigStatus.NotReady       => "The device is not ready. Please restart it.",
             ConfigStatus.StorageFailed  => "The device could not access its storage.",
             ConfigStatus.NoAck          => "No answer from the device.",
             ConfigStatus.AlreadyRunning => "RECONFIG is already running.",
@@ -556,7 +555,6 @@ public partial class OscilloscopeViewModel : ObservableObject
     {
         var engine = new AcquisitionEngine(
             channelCount: ChannelCount,
-            sampleRateHz: OscilloscopeUdpService.SampleRateHz,
             settings:     CurrentEngineSettings())
         {
             ShouldBuildResult = CanShowResult,
@@ -622,16 +620,13 @@ public partial class OscilloscopeViewModel : ObservableObject
     }
 
     // -------------------------------------------------------------------------
-    // Data loading
-    // -------------------------------------------------------------------------
-
-    // -------------------------------------------------------------------------
-    // Gain calibration, stored in the device
+    // Calibration, stored in the device
     // -------------------------------------------------------------------------
 
     /// <summary>
-    /// Main thread, while the calibration menu is open. Reads the range each channel runs with
-    /// (auto-range may switch it) and its factor, every <see cref="CalibrationPollMs"/>.
+    /// Main thread, while the calibration menu is open. Reads the factors every
+    /// <see cref="CalibrationPollMs"/>, so they also appear once the device is connected, and
+    /// again after a failed write.
     /// </summary>
     private async Task PollCalibrationAsync(CancellationToken cancellationToken)
     {
@@ -666,7 +661,7 @@ public partial class OscilloscopeViewModel : ObservableObject
                 continue;
 
             int writeId = _calibrationWriteIds[channel.Index];
-            var reply   = await udpService.ReadCurrentCalibrationAsync(channel.Index);
+            var reply   = await udpService.ReadCalibrationAsync(channel.Index);
             if (cancellationToken.IsCancellationRequested)
                 return;
             if (writeId != _calibrationWriteIds[channel.Index])
@@ -674,29 +669,28 @@ public partial class OscilloscopeViewModel : ObservableObject
 
             if (reply.Status != ConfigStatus.Ok)
             {
-                channel.SetGainCorrection(float.NaN);
+                channel.SetCalibrationFactor(float.NaN);
                 CalibrationStatusText = CalibrationErrorText(reply.Status, "read");
                 return;
             }
-            channel.CalibrationRangeVolts = reply.RangeVolts;
-            channel.SetGainCorrection(reply.Factor);
+            channel.SetCalibrationFactor(reply.Factor);
         }
-        CalibrationStatusText = "The device chooses the range from the signal. The factor is stored on the device.";
+        CalibrationStatusText = "The factors are stored on the device.";
     }
 
     /// <summary>
-    /// Main thread. Writes a factor the user set to the device, for the range shown when it was set.
+    /// Main thread. Writes a factor the user set to the device.
     /// The channel shows it already; the reply replaces it with the stored value, or with
     /// "unknown" if the write failed.
     /// </summary>
-    private async void OnGainCorrectionRequested(ChannelViewModel channel, ushort rangeVolts, float factor)
+    private async void OnCalibrationFactorRequested(ChannelViewModel channel, float factor)
     {
         int writeId = ++_calibrationWriteIds[channel.Index];
 
         var udpService = _udpService;
         if (udpService == null)
         {
-            channel.SetGainCorrection(float.NaN);
+            channel.SetCalibrationFactor(float.NaN);
             CalibrationStatusText = "Not connected to the device.";
             return;
         }
@@ -705,24 +699,24 @@ public partial class OscilloscopeViewModel : ObservableObject
         _calibrationWritesActive[channel.Index]++;
         try
         {
-            reply = await udpService.WriteCalibrationAsync(channel.Index, rangeVolts, factor);
+            reply = await udpService.WriteCalibrationAsync(channel.Index, factor);
         }
         finally
         {
             _calibrationWritesActive[channel.Index]--;
         }
 
-        if (writeId != _calibrationWriteIds[channel.Index] || channel.CalibrationRangeVolts != rangeVolts)
-            return;   // a newer write is on its way, or the device switched range meanwhile
+        if (writeId != _calibrationWriteIds[channel.Index])
+            return;   // a newer write is on its way
 
         if (reply.Status == ConfigStatus.Ok)
         {
-            channel.SetGainCorrection(reply.Factor);
+            channel.SetCalibrationFactor(reply.Factor);
             CalibrationStatusText = "Stored on the device.";
         }
         else
         {
-            channel.SetGainCorrection(float.NaN);
+            channel.SetCalibrationFactor(float.NaN);
             CalibrationStatusText = CalibrationErrorText(reply.Status, "stored");
         }
     }
@@ -735,6 +729,10 @@ public partial class OscilloscopeViewModel : ObservableObject
         ConfigStatus.AlreadyRunning => $"The device is busy: the factor was not {action}. Please try again.",
         _                           => $"The factor was not {action} (error {(int)status}).",
     };
+
+    // -------------------------------------------------------------------------
+    // Data loading
+    // -------------------------------------------------------------------------
 
     private AcquisitionSettings CurrentEngineSettings() => new(
         TimeDivSeconds,

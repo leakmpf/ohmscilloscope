@@ -10,8 +10,7 @@ namespace ohmscilloscope.Drawing;
 /// </summary>
 public class OscilloscopeDrawable : IDrawable
 {
-    /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±VRef at the input.</summary>
-    private const float VRef = ChannelData.ReferenceVolts;
+    private const float VoltsPerUnit = ChannelData.VoltsPerUnit;
 
     private readonly ChannelData     _data;
     private readonly DisplaySettings _display;
@@ -89,10 +88,10 @@ public class OscilloscopeDrawable : IDrawable
 
         for (int i = 0; i < _data.ChannelCount; i++)
         {
-            // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
+            // pixel_offset = sample × VoltsPerUnit [V] / voltDiv [V/div] × (height [px] / 10 [div])
             if (_display.ChannelVisible[i] && _data[i].Length > 0)
                 DrawTrace(canvas, dirtyRect, _data[i], _channelColors[i],
-                          VRef / _display.ChannelVoltScale[i], _display.ChannelOffset[i]);
+                          VoltsPerUnit / _display.ChannelVoltScale[i], _display.ChannelOffset[i]);
         }
 
         // Math samples are already in volts (or V²): only the math scale applies.
@@ -181,9 +180,9 @@ public class OscilloscopeDrawable : IDrawable
         float centerX = rect.Left + rect.Width / 2;
         float centerY = rect.Top + rect.Height / 2;
 
-        // pixel_offset = sample × VRef [V] / voltDiv [V/div] × (size [px] / 10 [div])
-        float voltScaleX = VRef / _display.ChannelVoltScale[xCh];
-        float voltScaleY = VRef / _display.ChannelVoltScale[yCh];
+        // pixel_offset = sample × VoltsPerUnit [V] / voltDiv [V/div] × (size [px] / 10 [div])
+        float voltScaleX = VoltsPerUnit / _display.ChannelVoltScale[xCh];
+        float voltScaleY = VoltsPerUnit / _display.ChannelVoltScale[yCh];
         float offsetX = OffsetPixels(xCh, rect.Width);
         float offsetY = OffsetPixels(yCh, rect.Height);
 
@@ -228,9 +227,9 @@ public class OscilloscopeDrawable : IDrawable
         int triggerChannelIndex = Math.Clamp(_display.TriggerChannel, 0, _data.ChannelCount - 1);
         float channelOffset = OffsetPixels(triggerChannelIndex, rect.Height);
 
-        // TriggerLevel is in normalised units (same scale as samples: ±1.0 = ±VRef at the input).
-        // pixel_offset = triggerLevel × VRef [V] / voltDiv [V/div] × (height [px] / 10 [div])
-        float triggerVoltScale = VRef / _display.ChannelVoltScale[triggerChannelIndex];
+        // TriggerLevel is in normalised units (same scale as samples).
+        // pixel_offset = triggerLevel × VoltsPerUnit [V] / voltDiv [V/div] × (height [px] / 10 [div])
+        float triggerVoltScale = VoltsPerUnit / _display.ChannelVoltScale[triggerChannelIndex];
         float triggerY = centerY - (_display.TriggerLevel * triggerVoltScale * rect.Height / GridDivisions) - channelOffset;
 
         canvas.StrokeColor = _triggerColor;

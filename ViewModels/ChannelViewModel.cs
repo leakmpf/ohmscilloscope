@@ -7,10 +7,8 @@ namespace ohmscilloscope.ViewModels;
 
 /// <summary>
 /// One input channel in the control panel: visibility, position, coupling, Volt/Div and the
-/// gain correction of the calibration menu. The device picks the input range itself
-/// (auto-range) and stores the correction, per channel or per range depending on its firmware:
-/// this ViewModel only shows the range in use with its factor and asks for changes
-/// (<see cref="GainCorrectionRequested"/>).
+/// factor of the calibration menu. The device stores the factor: this ViewModel only shows it
+/// and asks for changes (<see cref="CalibrationFactorRequested"/>).
 /// Exposes state only; the view derives the channel's colors from <see cref="Index"/>.
 /// </summary>
 public partial class ChannelViewModel : ObservableObject
@@ -33,16 +31,16 @@ public partial class ChannelViewModel : ObservableObject
     private const float FieldEdgeToleranceDiv = 0.1f;
     private const float OffsetEpsilonDiv      = 0.01f;   // suppresses sub-pixel jitter
 
-    // Gain correction, stored in the device: wide enough for any board tolerance, fine enough
-    // for a calibration against a generator. Exact values can be typed into the entry.
-    public const float  MinGainCorrection      = 0.5f;
-    public const float  MaxGainCorrection      = 2.0f;
-    public const float  GainCorrectionStep     = 0.001f;
-    private const int   GainCorrectionDecimals = 3;
+    // Calibration factor, stored in the device: ×1.000 changes nothing. Fine enough to match a
+    // known signal; exact values can be typed into the entry.
+    public const float  MinCalibrationFactor      = 0.5f;
+    public const float  MaxCalibrationFactor      = 2.0f;
+    public const float  CalibrationFactorStep     = 0.001f;
+    private const int   CalibrationFactorDecimals = 3;
 
     private const float VoltDivEpsilon = 1e-5f;
 
-    // Display-side Volt/Div in V/div (never sent to hardware).
+    // Display-side Volt/Div in V/div (never sent to the device).
     // The < > buttons jump along this 1-2-5 sequence; slider and typed entry move
     // on the finer 2-significant-digit grid (see QuantizeVoltDiv).
     private static readonly float[] VoltDivButtonSteps = [0.01f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1.0f, 2.0f];
@@ -51,28 +49,21 @@ public partial class ChannelViewModel : ObservableObject
     [ObservableProperty]
     private bool isVisible = true;
 
-    // Input range the device's auto-range chose, in volts, as the calibration menu last read it;
-    // 0 = not known. The factor shown belongs to this range.
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CalibrationRangeText))]
-    private ushort calibrationRangeVolts;
-
     [ObservableProperty]
     private bool isVoltDivEntryVisible;
 
     [ObservableProperty]
     private string voltDivEntryText = "";
 
-    // Not [ObservableProperty]: the device's factor for CalibrationRangeVolts, because the error
-    // of the analog path differs between the ranges. NaN = not known. Values stay on the 0.001
-    // grid (ClampGainCorrection).
-    private float _gainCorrection = float.NaN;
+    // Not [ObservableProperty]: NaN = not known from the device, and values stay on the 0.001
+    // grid (ClampCalibrationFactor).
+    private float _calibrationFactor = float.NaN;
 
     [ObservableProperty]
-    private bool isGainCorrectionEntryVisible;
+    private bool isCalibrationFactorEntryVisible;
 
     [ObservableProperty]
-    private string gainCorrectionEntryText = "";
+    private string calibrationFactorEntryText = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAcActive))]
@@ -86,7 +77,7 @@ public partial class ChannelViewModel : ObservableObject
     private int _offsetField;   // -MaxOffsetField..MaxOffsetField, center at _offsetField × OffsetFieldDiv
 
     // Not [ObservableProperty]: setter applies quantization before storing.
-    // Default 0.5 V/div: VREF (2.5 V) fills exactly ±5 divisions (full display).
+    // Default 0.5 V/div: a normalised ±1.0 fills exactly ±5 divisions (full display).
     private float _voltDivVolts = 0.5f;
 
     public int Index { get; }
@@ -115,24 +106,20 @@ public partial class ChannelViewModel : ObservableObject
         }
     }
 
-    /// <summary>The range auto-range chose, e.g. "2V", or "—" while it is not known.</summary>
-    public string CalibrationRangeText =>
-        CalibrationRangeVolts > 0 ? UnitFormat.FormatRangeVolts(CalibrationRangeVolts) : UnitFormat.NoValue;
+    /// <summary>
+    /// The device's factor for this channel, edited in the calibration menu. NaN while it is
+    /// not known from the device.
+    /// </summary>
+    public float CalibrationFactor => _calibrationFactor;
+
+    /// <summary>False until the factor was read from the device.</summary>
+    public bool IsCalibrationFactorKnown => !float.IsNaN(_calibrationFactor);
 
     /// <summary>
-    /// Correction factor of <see cref="CalibrationRangeVolts"/>, edited in the calibration menu.
-    /// NaN while it is not known from the device.
+    /// Raised when the user changes the factor: channel, new factor. The main ViewModel writes it
+    /// to the device and reports the stored value back with <see cref="SetCalibrationFactor"/>.
     /// </summary>
-    public float GainCorrection => _gainCorrection;
-
-    /// <summary>False until range and factor were read from the device.</summary>
-    public bool IsGainCorrectionKnown => !float.IsNaN(_gainCorrection) && CalibrationRangeVolts > 0;
-
-    /// <summary>
-    /// Raised when the user changes the factor: channel, range in volts, new factor. The main
-    /// ViewModel writes it to the device and reports the stored value back with <see cref="SetGainCorrection"/>.
-    /// </summary>
-    public event Action<ChannelViewModel, ushort, float>? GainCorrectionRequested;
+    public event Action<ChannelViewModel, float>? CalibrationFactorRequested;
 
     public float VoltDivVolts
     {
@@ -161,36 +148,26 @@ public partial class ChannelViewModel : ObservableObject
 
     public string VoltDivText => UnitFormat.FormatVoltDiv(_voltDivVolts);
 
-    public string GainCorrectionText =>
-        IsGainCorrectionKnown ? UnitFormat.FormatFactor(GainCorrection) : UnitFormat.NoValue;
+    public string CalibrationFactorText =>
+        IsCalibrationFactorKnown ? UnitFormat.FormatFactor(CalibrationFactor) : UnitFormat.NoValue;
 
-    /// <summary>True when the selected gain step has a correction other than ×1.000.</summary>
-    public bool IsGainCorrected => IsGainCorrectionKnown && GainCorrection != 1f;
+    /// <summary>True when the channel has a factor other than ×1.000.</summary>
+    public bool IsCalibrated => IsCalibrationFactorKnown && CalibrationFactor != 1f;
 
     // Active controls are drawn in the channel color. They are collapsed while the channel is
     // hidden, so they need no hidden state of their own.
-    public bool IsIncreaseVoltDivActive        => _voltDivVolts < MaxVoltDiv - VoltDivEpsilon;
-    public bool IsDecreaseVoltDivActive        => _voltDivVolts > MinVoltDiv + VoltDivEpsilon;
-    public bool IsIncreaseGainCorrectionActive => IsGainCorrectionKnown && GainCorrection < MaxGainCorrection;
-    public bool IsDecreaseGainCorrectionActive => IsGainCorrectionKnown && GainCorrection > MinGainCorrection;
-    public bool IsAcActive                     => Coupling == CouplingMode.AC;
-    public bool IsDcActive                     => Coupling == CouplingMode.DC;
+    public bool IsIncreaseVoltDivActive => _voltDivVolts < MaxVoltDiv - VoltDivEpsilon;
+    public bool IsDecreaseVoltDivActive => _voltDivVolts > MinVoltDiv + VoltDivEpsilon;
+    public bool IsAcActive              => Coupling == CouplingMode.AC;
+    public bool IsDcActive              => Coupling == CouplingMode.DC;
+
+    public bool IsIncreaseCalibrationFactorActive => IsCalibrationFactorKnown && CalibrationFactor < MaxCalibrationFactor;
+    public bool IsDecreaseCalibrationFactorActive => IsCalibrationFactorKnown && CalibrationFactor > MinCalibrationFactor;
 
     public ChannelViewModel(int index)
     {
         Index = index;
         DisplayNumber = (index + 1).ToString();
-    }
-
-    // -------------------------------------------------------------------------
-    // Property change hooks
-    // -------------------------------------------------------------------------
-
-    // The open entry belongs to the factor of the previous range.
-    partial void OnCalibrationRangeVoltsChanged(ushort value)
-    {
-        IsGainCorrectionEntryVisible = false;
-        RaiseGainCorrectionChanged();
     }
 
     // -------------------------------------------------------------------------
@@ -262,44 +239,43 @@ public partial class ChannelViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void IncreaseGainCorrection()
+    private void IncreaseCalibrationFactor()
     {
-        IsGainCorrectionEntryVisible = false;
-        if (IsGainCorrectionKnown)
-            RequestGainCorrection(GainCorrection + GainCorrectionStep);
+        IsCalibrationFactorEntryVisible = false;
+        if (IsCalibrationFactorKnown)
+            RequestCalibrationFactor(CalibrationFactor + CalibrationFactorStep);
     }
 
     [RelayCommand]
-    private void DecreaseGainCorrection()
+    private void DecreaseCalibrationFactor()
     {
-        IsGainCorrectionEntryVisible = false;
-        if (IsGainCorrectionKnown)
-            RequestGainCorrection(GainCorrection - GainCorrectionStep);
+        IsCalibrationFactorEntryVisible = false;
+        if (IsCalibrationFactorKnown)
+            RequestCalibrationFactor(CalibrationFactor - CalibrationFactorStep);
     }
 
     [RelayCommand]
-    private void ShowGainCorrectionEntry()
+    private void ShowCalibrationFactorEntry()
     {
         // Seed entry without the "×" so it's ready to edit; an unknown factor starts at 1.000.
-        GainCorrectionEntryText      = UnitFormat.FormatFactor(IsGainCorrectionKnown ? GainCorrection : 1f).TrimStart('×');
-        IsGainCorrectionEntryVisible = true;
+        CalibrationFactorEntryText      = UnitFormat.FormatFactor(IsCalibrationFactorKnown ? CalibrationFactor : 1f).TrimStart('×');
+        IsCalibrationFactorEntryVisible = true;
     }
 
     [RelayCommand]
-    private void CommitGainCorrectionEntry()
+    private void CommitCalibrationFactorEntry()
     {
-        float? factor = UnitFormat.ParseFactor(GainCorrectionEntryText);
-        if (factor.HasValue && CalibrationRangeVolts > 0)
-            RequestGainCorrection(factor.Value);
-        IsGainCorrectionEntryVisible = false;
+        float? factor = UnitFormat.ParseFactor(CalibrationFactorEntryText);
+        if (factor.HasValue)
+            RequestCalibrationFactor(factor.Value);
+        IsCalibrationFactorEntryVisible = false;
     }
 
     [RelayCommand]
-    private void ResetGainCorrection()
+    private void ResetCalibrationFactor()
     {
-        IsGainCorrectionEntryVisible = false;
-        if (CalibrationRangeVolts > 0)
-            RequestGainCorrection(1f);
+        IsCalibrationFactorEntryVisible = false;
+        RequestCalibrationFactor(1f);
     }
 
     // -------------------------------------------------------------------------
@@ -310,43 +286,42 @@ public partial class ChannelViewModel : ObservableObject
     /// Shows the new factor at once and asks the main ViewModel to store it in the device.
     /// The device's reply then sets the stored value, or NaN if it failed.
     /// </summary>
-    private void RequestGainCorrection(float factor)
+    private void RequestCalibrationFactor(float factor)
     {
-        float clamped = ClampGainCorrection(factor);
-        SetGainCorrection(clamped);
-        GainCorrectionRequested?.Invoke(this, CalibrationRangeVolts, clamped);
+        float clamped = ClampCalibrationFactor(factor);
+        SetCalibrationFactor(clamped);
+        CalibrationFactorRequested?.Invoke(this, clamped);
     }
 
     /// <summary>
-    /// Sets the shown factor of <see cref="CalibrationRangeVolts"/>, clamped with
-    /// <see cref="ClampGainCorrection"/>. NaN marks it as unknown (not read from the device, or
-    /// the device did not answer).
+    /// Sets the shown factor, clamped with <see cref="ClampCalibrationFactor"/>. NaN marks it as
+    /// unknown (not read from the device, or the device did not answer).
     /// </summary>
-    public void SetGainCorrection(float factor)
+    public void SetCalibrationFactor(float factor)
     {
-        float value = float.IsNaN(factor) ? float.NaN : ClampGainCorrection(factor);
-        if (_gainCorrection.Equals(value)) return;   // Equals: NaN equals NaN
-        _gainCorrection = value;
-        RaiseGainCorrectionChanged();
+        float value = float.IsNaN(factor) ? float.NaN : ClampCalibrationFactor(factor);
+        if (_calibrationFactor.Equals(value)) return;   // Equals: NaN equals NaN
+        _calibrationFactor = value;
+        RaiseCalibrationFactorChanged();
     }
 
-    private void RaiseGainCorrectionChanged()
+    private void RaiseCalibrationFactorChanged()
     {
-        OnPropertyChanged(nameof(GainCorrection));
-        OnPropertyChanged(nameof(IsGainCorrectionKnown));
-        OnPropertyChanged(nameof(GainCorrectionText));
-        OnPropertyChanged(nameof(IsGainCorrected));
-        OnPropertyChanged(nameof(IsIncreaseGainCorrectionActive));
-        OnPropertyChanged(nameof(IsDecreaseGainCorrectionActive));
+        OnPropertyChanged(nameof(CalibrationFactor));
+        OnPropertyChanged(nameof(IsCalibrationFactorKnown));
+        OnPropertyChanged(nameof(CalibrationFactorText));
+        OnPropertyChanged(nameof(IsCalibrated));
+        OnPropertyChanged(nameof(IsIncreaseCalibrationFactorActive));
+        OnPropertyChanged(nameof(IsDecreaseCalibrationFactorActive));
     }
 
     /// <summary>
-    /// Clamps a gain correction to its range and rounds it to three decimals, so repeated
+    /// Clamps a calibration factor to its limits and rounds it to three decimals, so repeated
     /// steps do not add up float errors. Non-finite values (e.g. a broken entry) become 1.
     /// </summary>
-    public static float ClampGainCorrection(float factor) =>
+    public static float ClampCalibrationFactor(float factor) =>
         float.IsFinite(factor)
-            ? Math.Clamp(MathF.Round(factor, GainCorrectionDecimals), MinGainCorrection, MaxGainCorrection)
+            ? Math.Clamp(MathF.Round(factor, CalibrationFactorDecimals), MinCalibrationFactor, MaxCalibrationFactor)
             : 1f;
 
     /// <summary>

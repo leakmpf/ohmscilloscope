@@ -5,7 +5,7 @@ namespace ohmscilloscope.Models;
 /// </summary>
 public enum AcquisitionDisplayState
 {
-    /// <summary>No data is arriving from the device (no connection to the ESP).</summary>
+    /// <summary>No data is arriving from the device.</summary>
     NoData,
 
     /// <summary>Data is arriving, acquisition is stopped.</summary>

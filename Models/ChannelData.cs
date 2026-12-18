@@ -2,13 +2,16 @@ namespace ohmscilloscope.Models;
 
 /// <summary>
 /// The samples currently shown on the display, one array per channel, in normalised
-/// units: ±1.0 = ±VRef at the channel's input, whatever input range the device runs with. Filled by the ViewModel from each acquisition result;
-/// the drawable only reads it.
+/// units (see <see cref="VoltsPerUnit"/>). Filled by the ViewModel from each acquisition
+/// result; the drawable only reads it.
 /// </summary>
 public class ChannelData
 {
-    /// <summary>ADS7853 internal reference voltage in volts. Normalised sample ±1.0 = ±ReferenceVolts at the input.</summary>
-    public const float ReferenceVolts = 2.5f;
+    /// <summary>
+    /// Volts of a normalised sample of 1.0. A display unit chosen by the app: ±1.0 fills the
+    /// display at the default 0.5 V/div.
+    /// </summary>
+    public const float VoltsPerUnit = 2.5f;
 
     private readonly float[][] _samples;
 
@@ -17,7 +20,7 @@ public class ChannelData
 
     /// <summary>
     /// The math trace, computed from two channels (see <see cref="MathOperation"/>). Unlike the
-    /// channels it is in volts, or square volts for a product, because it is not an ADC reading.
+    /// channels it is in volts, or square volts for a product, because it is not a received signal.
     /// Empty while math is off.
     /// </summary>
     public float[] MathSamples { get; set; } = [];

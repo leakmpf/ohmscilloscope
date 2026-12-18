@@ -1,7 +1,7 @@
 namespace ohmscilloscope.Models;
 
 /// <summary>
-/// Answer of the ESP to a calibration read or write: the input range in volts and the factor
-/// the ESP stores for it. Valid only when <see cref="Status"/> is <see cref="ConfigStatus.Ok"/>.
+/// Answer of the device to a calibration read or write: the factor it stores for the channel.
+/// Valid only when <see cref="Status"/> is <see cref="ConfigStatus.Ok"/>.
 /// </summary>
-public readonly record struct CalibrationReply(ConfigStatus Status, ushort RangeVolts, float Factor);
+public readonly record struct CalibrationReply(ConfigStatus Status, float Factor);

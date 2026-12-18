@@ -2,7 +2,7 @@ namespace ohmscilloscope.Models;
 
 /// <summary>
 /// Settings that only affect the local display rendering.
-/// These are never sent to the oscilloscope hardware.
+/// These are never sent to the device.
 /// </summary>
 public class DisplaySettings
 {
@@ -17,7 +17,7 @@ public class DisplaySettings
     public float TimeDivSeconds { get; set; } = 1e-3f;
     public bool DisplayFromEnd { get; set; } = true;
 
-    // Trigger line: channel and level in normalised units (±1.0 = ±VRef at the input).
+    // Trigger line: channel and level in normalised units (see ChannelData.VoltsPerUnit).
     public int TriggerChannel { get; set; }
     public float TriggerLevel { get; set; }
 

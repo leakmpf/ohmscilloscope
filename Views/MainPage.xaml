@@ -44,7 +44,7 @@
                         BackgroundColor="{Binding IsConnectionPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
                         Style="{StaticResource OscSoftKey}"/>
                 <Button Grid.Column="1"
-                        Text="Gain Cal"
+                        Text="Calibration"
                         Command="{Binding TogglePanelCommand}"
                         CommandParameter="{x:Static models:ControlPanel.Calibration}"
                         BackgroundColor="{Binding IsCalibrationPanelActive, Converter={StaticResource SoftKeyColorConverter}}"
@@ -609,7 +609,7 @@
                                 </VerticalStackLayout>
                             </Border>
 
-                            <!-- Y cursors: voltage of the selected channel at the ADC, like Volt/Div -->
+                            <!-- Y cursors: voltage of the selected channel, like Volt/Div -->
                             <Label Text="Voltage (Y)" Style="{StaticResource OscSectionLabel}"/>
                             <Border Style="{StaticResource OscChannelGroupBorder}">
                                 <VerticalStackLayout Spacing="8">
@@ -831,11 +831,11 @@
                         </VerticalStackLayout>
                     </VerticalStackLayout>
 
-                    <!-- Calibration menu: hardware-specific gain correction per channel and input range, stored
-                         in the device's NVS. Feed a known signal and set the factor until the measurement shows its amplitude. -->
+                    <!-- Calibration menu: one factor per channel, stored in the device. Feed a known signal and
+                         set the factor until the measurement shows its amplitude. ×1.000 changes nothing. -->
                     <VerticalStackLayout Spacing="10" IsVisible="{Binding IsCalibrationPanelActive}">
-                        <Label Text="Gain Calibration" Style="{StaticResource OscSectionLabel}"/>
-                        <Label Text="Feed a known signal and set the factor until Measure shows its true amplitude. Range shows the input range the device chose; change the amplitude to check the factor on the other ranges. Whether the device keeps one factor per channel or one per range depends on its firmware."
+                        <Label Text="Calibration" Style="{StaticResource OscSectionLabel}"/>
+                        <Label Text="Feed a known signal and set the factor until Measure shows its true amplitude. Leave it at ×1.000 if no correction is needed."
                                Style="{StaticResource OscHintLabel}"/>
 
                         <VerticalStackLayout Spacing="10" BindableLayout.ItemsSource="{Binding Channels}">
@@ -849,67 +849,55 @@
                                                 <views:ChannelBadge Channel="{Binding .}"/>
                                                 <Button Grid.Column="1"
                                                         Text="Reset"
-                                                        Command="{Binding ResetGainCorrectionCommand}"
+                                                        Command="{Binding ResetCalibrationFactorCommand}"
                                                         Style="{StaticResource OscToggleButton}">
                                                     <Button.BackgroundColor>
                                                         <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
-                                                            <Binding Path="IsGainCorrected"/>
+                                                            <Binding Path="IsCalibrated"/>
                                                             <Binding Path="Index"/>
                                                         </MultiBinding>
                                                     </Button.BackgroundColor>
                                                     <Button.TextColor>
                                                         <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
-                                                            <Binding Path="IsGainCorrected"/>
+                                                            <Binding Path="IsCalibrated"/>
                                                             <Binding Path="Index"/>
                                                         </MultiBinding>
                                                     </Button.TextColor>
                                                 </Button>
-                                            </Grid>
-
-                                            <!-- Input range: chosen by the device (auto-range), shown only. The factor below belongs to it. -->
-                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                                                <Label Text="Range"
-                                                       Style="{StaticResource OscHintLabel}"
-                                                       VerticalOptions="Center"/>
-                                                <Label Grid.Column="1"
-                                                       Text="{Binding CalibrationRangeText}"
-                                                       Style="{StaticResource OscValueLabel}"
-                                                       HorizontalOptions="Center"
-                                                       VerticalOptions="Center"/>
                                             </Grid>
 
                                             <!-- Factor: < > step by 0.001, tap the value to type it -->
                                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
                                                 <Button Text="&lt;"
-                                                        Command="{Binding DecreaseGainCorrectionCommand}"
+                                                        Command="{Binding DecreaseCalibrationFactorCommand}"
                                                         Style="{StaticResource OscToggleButton}"
                                                         WidthRequest="44">
                                                     <Button.BackgroundColor>
                                                         <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
-                                                            <Binding Path="IsDecreaseGainCorrectionActive"/>
+                                                            <Binding Path="IsDecreaseCalibrationFactorActive"/>
                                                             <Binding Path="Index"/>
                                                         </MultiBinding>
                                                     </Button.BackgroundColor>
                                                     <Button.TextColor>
                                                         <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
-                                                            <Binding Path="IsDecreaseGainCorrectionActive"/>
+                                                            <Binding Path="IsDecreaseCalibrationFactorActive"/>
                                                             <Binding Path="Index"/>
                                                         </MultiBinding>
                                                     </Button.TextColor>
                                                 </Button>
                                                 <Grid Grid.Column="1">
-                                                    <Label Text="{Binding GainCorrectionText}"
+                                                    <Label Text="{Binding CalibrationFactorText}"
                                                            Style="{StaticResource OscValueLabel}"
                                                            HorizontalOptions="Center"
                                                            VerticalOptions="Center"
-                                                           IsVisible="{Binding IsGainCorrectionEntryVisible, Converter={StaticResource InvertedBoolConverter}}">
+                                                           IsVisible="{Binding IsCalibrationFactorEntryVisible, Converter={StaticResource InvertedBoolConverter}}">
                                                         <Label.GestureRecognizers>
-                                                            <TapGestureRecognizer Command="{Binding ShowGainCorrectionEntryCommand}"/>
+                                                            <TapGestureRecognizer Command="{Binding ShowCalibrationFactorEntryCommand}"/>
                                                         </Label.GestureRecognizers>
                                                     </Label>
-                                                    <Entry Text="{Binding GainCorrectionEntryText, Mode=TwoWay}"
-                                                           IsVisible="{Binding IsGainCorrectionEntryVisible}"
-                                                           ReturnCommand="{Binding CommitGainCorrectionEntryCommand}"
+                                                    <Entry Text="{Binding CalibrationFactorEntryText, Mode=TwoWay}"
+                                                           IsVisible="{Binding IsCalibrationFactorEntryVisible}"
+                                                           ReturnCommand="{Binding CommitCalibrationFactorEntryCommand}"
                                                            HorizontalOptions="Fill"
                                                            VerticalOptions="Center"
                                                            Keyboard="Numeric"
@@ -922,18 +910,18 @@
                                                 </Grid>
                                                 <Button Grid.Column="2"
                                                         Text="&gt;"
-                                                        Command="{Binding IncreaseGainCorrectionCommand}"
+                                                        Command="{Binding IncreaseCalibrationFactorCommand}"
                                                         Style="{StaticResource OscToggleButton}"
                                                         WidthRequest="44">
                                                     <Button.BackgroundColor>
                                                         <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-bg">
-                                                            <Binding Path="IsIncreaseGainCorrectionActive"/>
+                                                            <Binding Path="IsIncreaseCalibrationFactorActive"/>
                                                             <Binding Path="Index"/>
                                                         </MultiBinding>
                                                     </Button.BackgroundColor>
                                                     <Button.TextColor>
                                                         <MultiBinding Converter="{StaticResource BoolToChannelColorConverter}" ConverterParameter="button-text">
-                                                            <Binding Path="IsIncreaseGainCorrectionActive"/>
+                                                            <Binding Path="IsIncreaseCalibrationFactorActive"/>
                                                             <Binding Path="Index"/>
                                                         </MultiBinding>
                                                     </Button.TextColor>
@@ -965,7 +953,7 @@
                                 </BindableLayout.ItemTemplate>
                             </VerticalStackLayout>
                         </Border>
-                        <Label Text="All counters except Packets/s count from the start of the app. About 1100 packets/s is normal."
+                        <Label Text="All counters except Packets/s count from the start of the app."
                                Style="{StaticResource OscHintLabel}"/>
                     </VerticalStackLayout>
 

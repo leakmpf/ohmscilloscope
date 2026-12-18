@@ -14,7 +14,7 @@ public class MeasureViewModel : ChannelSourceViewModel
     /// <summary>Captures in the Vpp average: noise on Vpp shrinks by √32 ≈ 5.7.</summary>
     public const int PeakToPeakAverageCount = 32;
 
-    // One more digit than the other readouts: the average is meant for calibrating to 0.1 %.
+    // One more digit than the other readouts: the average is steady enough for it.
     private const int PeakToPeakAverageDigits = 4;
 
     private readonly ChannelData _data;

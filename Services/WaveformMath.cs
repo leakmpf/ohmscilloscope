@@ -10,13 +10,13 @@ public static class WaveformMath
 {
     /// <summary>
     /// Writes A op B for each sample into <paramref name="result"/>, in volts (square volts for
-    /// <see cref="MathOperation.Multiply"/>). The inputs are normalised samples (±1.0 = ±VRef at the input).
+    /// <see cref="MathOperation.Multiply"/>). The inputs are normalised samples (see <see cref="ChannelData.VoltsPerUnit"/>).
     /// </summary>
     /// <param name="result">Needs at least as many entries as the shorter source.</param>
     public static void Compute(MathOperation operation, ReadOnlySpan<float> sourceA,
                                ReadOnlySpan<float> sourceB, Span<float> result)
     {
-        const float volts = ChannelData.ReferenceVolts;
+        const float volts = ChannelData.VoltsPerUnit;
 
         int count = Math.Min(sourceA.Length, sourceB.Length);
         switch (operation)

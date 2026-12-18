@@ -1,7 +1,7 @@
 namespace ohmscilloscope.Models;
 
 /// <summary>
-/// Result of a RECONFIG or calibration request. Values 0..6 are the status byte of the
+/// Result of a configuration or calibration request. Values 0..6 are the status byte of the
 /// device's reply; values from 100 on are frontend-side results.
 /// </summary>
 public enum ConfigStatus : byte
@@ -15,5 +15,5 @@ public enum ConfigStatus : byte
     StorageFailed  = 6,     // the device could not read or store the calibration
     NoAck          = 100,   // no answer within the timeout
     SendFailed     = 101,   // could not send the packet
-    AlreadyRunning = 102,   // a RECONFIG is already in progress, or the device stayed busy
+    AlreadyRunning = 102,   // an earlier request took too long, so this one was not sent
 }

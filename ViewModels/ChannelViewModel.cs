@@ -116,6 +116,12 @@ public partial class ChannelViewModel : ObservableObject
     public bool IsCalibrationFactorKnown => !float.IsNaN(_calibrationFactor);
 
     /// <summary>
+    /// Raised when the user presses a coupling button. The main ViewModel sends the coupling to
+    /// the device. Not raised when the main ViewModel itself sets <see cref="Coupling"/>.
+    /// </summary>
+    public event Action? CouplingRequested;
+
+    /// <summary>
     /// Raised when the user changes the factor: channel, new factor. The main ViewModel writes it
     /// to the device and reports the stored value back with <see cref="SetCalibrationFactor"/>.
     /// </summary>
@@ -199,7 +205,11 @@ public partial class ChannelViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void SetCoupling(CouplingMode mode) => Coupling = mode;
+    private void SetCoupling(CouplingMode mode)
+    {
+        Coupling = mode;
+        CouplingRequested?.Invoke();   // also for the active mode: pressing it again retries
+    }
 
     [RelayCommand]
     private void IncreaseVoltDiv()

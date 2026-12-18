@@ -44,7 +44,7 @@ public class OscilloscopeUdpService : IDisposable
     private const uint CalReplyMagic    = 0xCF000009;
     private const int  CalReplyLength   = 8;
     private const int  CalTimeoutMs     = 1000;
-    private const int  CalLockWaitMs    = 5000;                 // a RECONFIG may run first
+    private const int  CalLockWaitMs    = 5000;                 // a configuration may run first
     private const int  ConfigLockWaitMs = CalTimeoutMs + 500;   // a calibration request may run first
 
     /// <summary>The calibration factor travels as thousandths: 1000 = ×1.000.</summary>
@@ -54,8 +54,8 @@ public class OscilloscopeUdpService : IDisposable
     private const int MonitorIntervalMs      = 100;
     private const int StatsIntervalMs        = 1000;
     private const int MaxLoggedProcessErrors = 10;
+    private const int MaxLoggedConfigErrors  = 10;
 
-    private int _reconfigRunning;   // 1 while a RECONFIG waits for its ACK
     private readonly SemaphoreSlim _configLock = new(1, 1);
 
     // Reused for every frame; only touched on the process task.
@@ -69,6 +69,7 @@ public class OscilloscopeUdpService : IDisposable
     private long _lastFrameTick;    // Environment.TickCount64 of the last valid frame, 0 = none yet
     private long _frameCount;
     private int  _processErrors;    // process task only
+    private int  _configErrors;
 
     /// <summary>
     /// Raised on the UdpReceiver process task (a single thread) for every valid packet.
@@ -146,13 +147,8 @@ public class OscilloscopeUdpService : IDisposable
     /// </summary>
     public async Task<ConfigStatus> SendConfigAndWaitAckAsync(CouplingMode ch1Coupling, CouplingMode ch2Coupling)
     {
-        if (Interlocked.Exchange(ref _reconfigRunning, 1) == 1)
-            return ConfigStatus.AlreadyRunning;
         if (!await _configLock.WaitAsync(ConfigLockWaitMs))
-        {
-            Volatile.Write(ref _reconfigRunning, 0);
             return ConfigStatus.AlreadyRunning;
-        }
 
         try
         {
@@ -174,13 +170,14 @@ public class OscilloscopeUdpService : IDisposable
         }
         catch (Exception ex)
         {
-            await ErrorLogger.LogErrorAsync("RECONFIG failed", ex);
+            // Repeated every few seconds while the device is out of reach: do not fill the log.
+            if (Interlocked.Increment(ref _configErrors) <= MaxLoggedConfigErrors)
+                await ErrorLogger.LogErrorAsync("Sending the configuration failed", ex);
             return ConfigStatus.SendFailed;
         }
         finally
         {
             _configLock.Release();
-            Volatile.Write(ref _reconfigRunning, 0);
         }
     }
 

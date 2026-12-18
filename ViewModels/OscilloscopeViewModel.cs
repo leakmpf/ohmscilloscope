@@ -55,6 +55,18 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     private readonly IDialogService _dialogService;
 
+    // Coupling in the device. The device may restart or change at any time, so the app sends the
+    // coupling after every change and connect, and repeats it until the device confirms it.
+    private const int CouplingSyncIntervalMs = 5000;
+    private const int MaxConfigAttempts      = 2;      // the packet or its answer can get lost
+    private const int ConfigSettleMs         = 3000;   // the stream may pause after a configuration
+    private CouplingMode[]? _confirmedCoupling;        // last one the device accepted, null = none yet
+    private bool _isCouplingSynced;
+    private bool _isConfigRejected;                    // the device said no: repeating does not help
+    private bool _isConfigFailureShown;                // one message per problem, not one per attempt
+    private bool _isSendingConfig;
+    private long _lastConfigTick;
+
     // Calibration in the device: the newest write and the writes in flight per channel, so
     // neither an older reply nor a read that crossed a write overwrites a newer value; and the
     // loop that reads the factors while the calibration menu is open.
@@ -82,9 +94,6 @@ public partial class OscilloscopeViewModel : ObservableObject
 
     [ObservableProperty]
     private AcquisitionDisplayState acquisitionDisplayState = AcquisitionDisplayState.NoData;
-
-    [ObservableProperty]
-    private bool isReconfigDone;
 
     // Where the calibration menu stands with the device, e.g. "Stored on the device."
     [ObservableProperty]
@@ -246,6 +255,7 @@ public partial class OscilloscopeViewModel : ObservableObject
         {
             var channel = new ChannelViewModel(channelIndex);
             channel.PropertyChanged            += OnChannelPropertyChanged;
+            channel.CouplingRequested          += OnCouplingRequested;
             channel.CalibrationFactorRequested += OnCalibrationFactorRequested;
             Channels.Add(channel);
 
@@ -387,16 +397,8 @@ public partial class OscilloscopeViewModel : ObservableObject
     // -------------------------------------------------------------------------
 
     [RelayCommand]
-    private async Task CycleAcquisitionModeAsync()
+    private void CycleAcquisitionMode()
     {
-        if (!IsReconfigDone)
-        {
-            await _dialogService.ShowAlertAsync(
-                "Action Required",
-                "Press RECONFIG once before switching mode. RECONFIG might take a few seconds.");
-            return;
-        }
-
         AcquisitionMode = AcquisitionMode switch
         {
             AcquisitionMode.Stop   => AcquisitionMode.Run,
@@ -404,35 +406,6 @@ public partial class OscilloscopeViewModel : ObservableObject
             AcquisitionMode.Single => AcquisitionMode.Stop,
             _                      => AcquisitionMode.Stop
         };
-    }
-
-    [RelayCommand]
-    private async Task ReconfigAsync()
-    {
-        if (_udpService == null)
-            return;
-
-        var status = await _udpService.SendConfigAndWaitAckAsync(Channels[0].Coupling, Channels[1].Coupling);
-
-        if (status == ConfigStatus.Ok)
-        {
-            IsReconfigDone = true;
-            return;
-        }
-
-        string message = status switch
-        {
-            ConfigStatus.Invalid        => "The device rejected the settings.",
-            ConfigStatus.Busy           => "The device was busy. Please try again.",
-            ConfigStatus.ApplyFailed    => "The device could not apply the settings.",
-            ConfigStatus.CouplingFailed => "The device could not switch the coupling.",
-            ConfigStatus.NotReady       => "The device is not ready. Please restart it.",
-            ConfigStatus.StorageFailed  => "The device could not access its storage.",
-            ConfigStatus.NoAck          => "No answer from the device.",
-            ConfigStatus.AlreadyRunning => "RECONFIG is already running.",
-            _                           => "Could not send the settings.",
-        };
-        await _dialogService.ShowAlertAsync("RECONFIG failed", message);
     }
 
     /// <summary>Soft key: opens its menu, or returns to the main menu if it is open already.</summary>
@@ -599,6 +572,8 @@ public partial class OscilloscopeViewModel : ObservableObject
 
         _udpService        = udpService;
         _acquisitionEngine = engine;
+
+        _ = KeepCouplingSyncedAsync();
     }
 
     /// <summary>Main thread.</summary>
@@ -607,6 +582,13 @@ public partial class OscilloscopeViewModel : ObservableObject
         IsDataLive = isLive;
         if (!isLive)
             engine.RequestReset();
+
+        // Data is back: the device may have restarted meanwhile and lost the coupling. A pause
+        // caused by our own configuration does not count, or each one would cause the next.
+        if (!isLive && !_isSendingConfig && Environment.TickCount64 - _lastConfigTick > ConfigSettleMs)
+            MarkCouplingUnsynced();
+        if (isLive && !_isCouplingSynced)
+            _ = SyncCouplingAsync();
 
         // Turn red at once, and leave red when data is back, not only after the next capture.
         AcquisitionDisplayState = IdleDisplayState();
@@ -622,6 +604,118 @@ public partial class OscilloscopeViewModel : ObservableObject
         _invalidPackets.ValueText   = stats.Invalid.ToString();
         _socketErrors.ValueText     = stats.SocketErrors.ToString();
     }
+
+    // -------------------------------------------------------------------------
+    // Coupling, kept in sync with the device
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Main thread, as long as the app runs. Sends the coupling at startup and again every
+    /// <see cref="CouplingSyncIntervalMs"/> while no data arrives or the device has not confirmed
+    /// it. Without data this also makes the device stream to this app, see the Developer Guide.
+    /// </summary>
+    private async Task KeepCouplingSyncedAsync()
+    {
+        while (true)
+        {
+            if (!IsDataLive)
+                MarkCouplingUnsynced();
+            if (!_isCouplingSynced && !_isConfigRejected)
+                await SyncCouplingAsync();
+
+            await Task.Delay(CouplingSyncIntervalMs);
+        }
+    }
+
+    private void MarkCouplingUnsynced()
+    {
+        _isCouplingSynced = false;
+        _isConfigRejected = false;
+    }
+
+    /// <summary>Main thread. The user pressed a coupling button.</summary>
+    private void OnCouplingRequested()
+    {
+        MarkCouplingUnsynced();
+        _isConfigFailureShown = false;
+        _ = SyncCouplingAsync();
+    }
+
+    /// <summary>
+    /// Main thread. Sends the coupling of both channels and handles the answer. Only one runs at a
+    /// time: a change made meanwhile is sent by the running one, so the newest coupling wins.
+    /// </summary>
+    private async Task SyncCouplingAsync()
+    {
+        var udpService = _udpService;
+        if (udpService == null || _isSendingConfig)
+            return;
+
+        ConfigStatus status;
+        bool isOutdated;
+        int  attempt = 0;
+
+        _isSendingConfig = true;
+        try
+        {
+            do
+            {
+                CouplingMode[] coupling = [Channels[0].Coupling, Channels[1].Coupling];
+                status = await udpService.SendConfigAndWaitAckAsync(coupling[0], coupling[1]);
+                if (status == ConfigStatus.Ok)
+                    _confirmedCoupling = coupling;
+
+                isOutdated = coupling[0] != Channels[0].Coupling || coupling[1] != Channels[1].Coupling;
+                attempt    = isOutdated ? 0 : attempt + 1;
+            }
+            while (isOutdated || (IsTransient(status) && IsDataLive && attempt < MaxConfigAttempts));
+        }
+        finally
+        {
+            _isSendingConfig = false;
+            _lastConfigTick  = Environment.TickCount64;
+        }
+
+        _isCouplingSynced = status == ConfigStatus.Ok;
+        _isConfigRejected = !_isCouplingSynced && !IsTransient(status);
+        if (_isCouplingSynced)
+        {
+            _isConfigFailureShown = false;
+            return;
+        }
+
+        // Show what the device really uses. Pressing the button again retries.
+        if (_isConfigRejected && _confirmedCoupling != null)
+        {
+            for (int channelIndex = 0; channelIndex < ChannelCount; channelIndex++)
+                Channels[channelIndex].Coupling = _confirmedCoupling[channelIndex];
+        }
+
+        // Without a connection the red border says enough; the coupling follows on connect.
+        bool hasAnswered = status < ConfigStatus.NoAck;
+        if (_isConfigFailureShown || !(hasAnswered || IsDataLive))
+            return;
+
+        _isConfigFailureShown = true;
+        await _dialogService.ShowAlertAsync("Coupling not set", ConfigErrorText(status));
+    }
+
+    /// <summary>True when sending the same configuration again can succeed.</summary>
+    private static bool IsTransient(ConfigStatus status) =>
+        status is ConfigStatus.Busy or ConfigStatus.NoAck or ConfigStatus.SendFailed or ConfigStatus.AlreadyRunning;
+
+    private static string ConfigErrorText(ConfigStatus status) => status switch
+    {
+        ConfigStatus.Invalid        => "The device rejected the settings.",
+        ConfigStatus.ApplyFailed    => "The device could not apply the settings.",
+        ConfigStatus.CouplingFailed => "The device could not switch the coupling.",
+        ConfigStatus.NotReady       => "The device is not ready. Please restart it.",
+        ConfigStatus.NoAck          => "No answer from the device. The app keeps trying.",
+        ConfigStatus.SendFailed     => "Could not send the settings. The app keeps trying.",
+        ConfigStatus.Busy or
+        ConfigStatus.AlreadyRunning => "The device is busy. The app keeps trying.",
+        _                           => $"The device reported error {(int)status}.",
+    };
 
     // -------------------------------------------------------------------------
     // Calibration, stored in the device

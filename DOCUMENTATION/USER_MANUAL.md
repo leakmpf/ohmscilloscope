@@ -7,26 +7,25 @@ OhmScilloscope shows the signals of the ohmscilloscope device, a two-channel osc
 1. [Quick start](#1-quick-start)
 2. [The screen](#2-the-screen)
 3. [Acquisition: RUN, SINGLE, STOP](#3-acquisition-run-single-stop)
-4. [RECONFIG](#4-reconfig)
-5. [Display mode](#5-display-mode)
-6. [Time/Div](#6-timediv)
-7. [Trigger](#7-trigger)
-8. [Channels](#8-channels)
-9. [Measure](#9-measure)
-10. [Cursor](#10-cursor)
-11. [Math](#11-math)
-12. [Calibration](#12-calibration)
-13. [Connection](#13-connection)
-14. [Ask AI](#14-ask-ai)
-15. [Typical measurements](#15-typical-measurements)
-16. [Troubleshooting](#16-troubleshooting)
+4. [Display mode](#4-display-mode)
+5. [Time/Div](#5-timediv)
+6. [Trigger](#6-trigger)
+7. [Channels](#7-channels)
+8. [Measure](#8-measure)
+9. [Cursor](#9-cursor)
+10. [Math](#10-math)
+11. [Calibration](#11-calibration)
+12. [Connection](#12-connection)
+13. [Ask AI](#13-ask-ai)
+14. [Typical measurements](#14-typical-measurements)
+15. [Troubleshooting](#15-troubleshooting)
 
 ## 1. Quick start
 
 1. Power the device and wait until it has started.
 2. Connect the computer or tablet to the WiFi network **`ohmscilloscope`**. The default password is `12345678`. The device accepts one client at a time.
 3. Start the app. The red border around the display disappears as soon as data arrives.
-4. Set the coupling of both channels, then press **RECONFIG**.
+4. Set the coupling of both channels.
 5. Press the mode button once, so that it shows **RUN**.
 6. Adjust **Time/Div**, **Volt/Div** and the trigger level until the signal stands still.
 
@@ -55,11 +54,11 @@ In X-Y mode the border is grey, or red without data.
 
 ### Soft keys
 
-The keys under the display open a menu in the control panel. From left to right: **Connection**, **Calibration**, **✦ Ask AI**, **Math**, **Measure** and **Cursor**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP and RECONFIG stay at the top in every menu.
+The keys under the display open a menu in the control panel. From left to right: **Connection**, **Calibration**, **✦ Ask AI**, **Math**, **Measure** and **Cursor**. The open key is red. Only one menu is shown at a time. Press the key again to return to the normal menu with display mode, time base, trigger and channels. RUN/STOP stays at the top in every menu.
 
 ## 3. Acquisition: RUN, SINGLE, STOP
 
-One button switches through the modes: **STOP → RUN → SINGLE → STOP**. It works only after the first successful [RECONFIG](#4-reconfig).
+One button switches through the modes: **STOP → RUN → SINGLE → STOP**.
 
 | Mode | Meaning |
 |---|---|
@@ -69,29 +68,12 @@ One button switches through the modes: **STOP → RUN → SINGLE → STOP**. It 
 
 A capture contains much more than the visible part: 100 divisions before and 100 divisions after the trigger, each limited to 5 seconds. At slow time bases it therefore takes a while until a new picture appears, up to 10 seconds plus the wait for the trigger.
 
-## 4. RECONFIG
-
-**RECONFIG** sends the coupling of both channels to the device, starts the stream and waits for the answer. Changes to **Coupling** have no effect until you press it. All other settings act on the display only and need no RECONFIG.
-
-If something goes wrong, the app shows one of these messages:
-
-| Message | What to do |
-|---|---|
-| The device rejected the settings. | App and device versions do not match. Update both. |
-| The device was busy. Please try again. | Press RECONFIG again. |
-| The device could not apply the settings. | Try again. If it fails again, restart the device. |
-| The device could not switch the coupling. | Restart the device. |
-| The device is not ready. Please restart it. | The device did not start up correctly. Restart it. |
-| No answer from the device. | Check the WiFi connection. The settings may have been applied anyway, so press RECONFIG again. |
-| RECONFIG is already running. | Wait for the running RECONFIG to finish. |
-| Could not send the settings. | Check the WiFi connection. |
-
-## 5. Display mode
+## 4. Display mode
 
 - **Y-T** shows the visible channels over time.
 - **X-Y** plots one channel against the other, for example for Lissajous figures or diode curves. Tap the **X** and **Y** badges to choose the channels. Time/Div and the trigger controls are hidden in this mode, but their last settings still control the capture.
 
-## 6. Time/Div
+## 5. Time/Div
 
 Sets how much time one horizontal division covers, from 1 µs to 1 s.
 
@@ -101,7 +83,7 @@ Sets how much time one horizontal division covers, from 1 µs to 1 s.
 
 The trace connects the samples with straight lines, so it looks angular when only a few samples are on the screen.
 
-## 7. Trigger
+## 6. Trigger
 
 The trigger keeps a repeating signal in place. It looks for the moment at which the signal crosses the trigger level.
 
@@ -111,7 +93,7 @@ The trigger keeps a repeating signal in place. It looks for the moment at which 
 - **H-Pos:** where the trigger point appears: 0 % is left, 50 % is the center, 100 % is right.
 - **Holdoff:** ignores further edges for a time after a trigger. Use it for signals with several edges per period, such as bursts. Set it to about the length of one repetition. Choose a step from **Off** to 1 s with `<` and `>`, or tap the value and type it, for example `14.3ms`. Typing `off` or `0` switches it off.
 
-## 8. Channels
+## 7. Channels
 
 Each channel has its own color.
 
@@ -125,6 +107,22 @@ Each channel has its own color.
 - **DC** shows the complete signal.
 - **AC** removes the constant part, for example to see ripple on a supply voltage.
 
+A change is sent to the device at once; the picture may pause for a moment. Without a connection the app remembers the choice and sends it as soon as the device is back. All other settings on this page act on the display only.
+
+If the device does not accept the change, the app shows **Coupling not set** with one of these messages:
+
+| Message | What to do |
+|---|---|
+| The device rejected the settings. | App and device versions do not match. Update both. |
+| The device could not apply the settings. | Press **AC** or **DC** again. If it fails again, restart the device. |
+| The device could not switch the coupling. | Restart the device. |
+| The device is not ready. Please restart it. | The device did not start up correctly. Restart it. |
+| No answer from the device. The app keeps trying. | Check the WiFi connection. If the message comes back at every start, app and device versions do not match. |
+| The device is busy. The app keeps trying. | Wait a few seconds. |
+| Could not send the settings. The app keeps trying. | Check the WiFi connection. |
+
+If the device refuses a change, the buttons go back to the coupling it accepted last.
+
 ### Volt/Div
 
 Sets the vertical scale from 10 mV to 2 V per division.
@@ -135,7 +133,7 @@ Sets the vertical scale from 10 mV to 2 V per division.
 
 Volt/Div refers to the voltage at the probe input.
 
-## 9. Measure
+## 8. Measure
 
 Press **Measure** under the display. The control panel shows automatic measurements of one channel.
 
@@ -157,7 +155,7 @@ Press **Measure** under the display. The control panel shows automatic measureme
 | +Width, −Width | Time above and below the middle level |
 | Duty cycle | +Width divided by the period |
 
-## 10. Cursor
+## 9. Cursor
 
 Press **Cursor** under the display. It offers two time cursors (X1, X2) and two voltage cursors (Y1, Y2). They are drawn as dashed violet lines. All cursors are hidden when the app starts.
 
@@ -171,7 +169,7 @@ Press **Cursor** under the display. It offers two time cursors (X1, X2) and two 
 - A cursor keeps its place on the screen when you change Time/Div or Volt/Div. Its readout changes instead.
 - Cursors work in Y-T mode only.
 
-## 11. Math
+## 10. Math
 
 Press **Math** under the display. The math trace combines two channels and is drawn in yellow.
 
@@ -183,7 +181,7 @@ Press **Math** under the display. The math trace combines two channels and is dr
 - Voltages are at the probe input, like Volt/Div.
 - The math trace is shown in Y-T mode only. Measure, cursors and the trigger work on channels, not on the math trace.
 
-## 12. Calibration
+## 11. Calibration
 
 Press **Calibration** under the display if a channel shows a known signal a little too high or too low. Each channel has one factor that corrects this. Leave it at ×1.000 if no correction is needed.
 
@@ -198,13 +196,13 @@ Press **Calibration** under the display if a channel shows a known signal a litt
 
 1. Connect a generator with a known amplitude, e.g. a 1 kHz sine with 2 Vpp, to the channel.
 2. Press **Calibration** and **Reset** for the channel.
-3. Press **RECONFIG**, switch to **RUN** and adjust Time/Div so that several periods are visible.
+3. Switch to **RUN** and adjust Time/Div so that several periods are visible.
 4. Press **Measure** and wait until **Vpp avg** of the channel has 32 captures. Noise makes the single **Vpp** jump; the average holds still.
 5. Calculate the factor: known amplitude divided by measured amplitude, e.g. 2.00 V / 1.95 V = 1.026.
 6. Press **Calibration** and type the factor for the channel.
 7. Check **Vpp avg** in the Measure menu again; it starts over when you open the menu.
 
-## 13. Connection
+## 12. Connection
 
 Press **Connection** under the display to check the WiFi link. The counters are updated once per second.
 
@@ -219,15 +217,15 @@ Press **Connection** under the display to check the WiFi link. The counters are 
 
 All counters except Packets/s count from the start of the app. `—` means that the app has not received anything yet.
 
-## 14. Ask AI
+## 13. Ask AI
 
 Ask the scope assistant anything. Press **✦ Ask AI** under the display, type your question in the field at the bottom and press **Send** or Enter.
 
-## 15. Typical measurements
+## 14. Typical measurements
 
 ### Watch a repeating signal
 
-1. Set the coupling, then press **RECONFIG**.
+1. Set the coupling.
 2. Switch to **RUN**.
 3. Move the trigger level into the signal, until the border turns green.
 4. Adjust Time/Div so that two or three periods are visible.
@@ -242,11 +240,11 @@ Ask the scope assistant anything. Press **✦ Ask AI** under the display, type y
 ### Show a characteristic curve
 
 1. Connect the two signals to channel 1 and channel 2.
-2. Press **RECONFIG** and switch to **RUN**.
+2. Switch to **RUN**.
 3. Switch to **X-Y** and choose the X and Y channels.
 4. Adjust Volt/Div and position of both channels.
 
-## 16. Troubleshooting
+## 15. Troubleshooting
 
 | Problem | Solution |
 |---|---|
@@ -255,11 +253,10 @@ Ask the scope assistant anything. Press **✦ Ask AI** under the display, type y
 | **Lost** keeps rising (Connection menu) | Move closer to the device or away from other WiFi networks. |
 | **Too slow** keeps rising (Connection menu) | Close other programs. |
 | Measurements show `—` | Show at least two periods for frequency and period. Check that the source channel is visible and the display is in Y-T mode. |
-| Mode button only shows a message | Press **RECONFIG** first. |
 | Border is orange | Move the trigger level into the signal. Check trigger channel and edge. |
 | No new picture in RUN | Slow time bases need up to 10 seconds. Otherwise reduce the holdoff. |
 | Picture jumps although the border is green | The signal has several matching edges per period. Use **Holdoff**. |
 | Flat line, or no line | Check that the channel is visible. Reduce Volt/Div and check the zero line marker. |
-| Coupling changes nothing | Press **RECONFIG**. |
-| Amplitudes are a few percent off | Calibrate the channel, see [Calibration](#12-calibration). |
+| Coupling changes nothing | Check the border: while it is red, the device does not get the change. Otherwise press **AC** or **DC** again. |
+| Amplitudes are a few percent off | Calibrate the channel, see [Calibration](#11-calibration). |
 | Calibration shows `—` | The device does not answer. Check the WiFi connection. |

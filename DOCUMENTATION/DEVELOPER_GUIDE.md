@@ -187,7 +187,7 @@ The app converts every sample to volts as soon as it arrives, so trigger, drawin
 
 ### 4.3 Configuration packet
 
-5 bytes, sent when the user presses RECONFIG. It holds the coupling only.
+5 bytes. It holds the coupling only. The app sends it when the user changes the coupling, at startup, after every connect, and again until the device confirms it (see [4.6](#46-configuration)).
 
 ```mermaid
 packet-beta
@@ -260,11 +260,11 @@ sequenceDiagram
 
 - The device streams as soon as a client has an IP address. The app does not need to ask for it.
 - Every configuration packet with the right size and magic makes its sender the stream target, even if its values are rejected. This covers clients with a static IP address.
-- `frame_id` keeps counting across reconnects and RECONFIG.
+- `frame_id` keeps counting across reconnects and configurations.
 
 The device sets the discontinuity flag on the first frame of a stream, after a configuration, and whenever samples are missing before a frame. It may send a frame twice with the same `frame_id`; the app drops the second one.
 
-### 4.6 RECONFIG
+### 4.6 Configuration
 
 ```mermaid
 sequenceDiagram
@@ -273,7 +273,11 @@ sequenceDiagram
     participant UDP as OscilloscopeUdpService
     participant Device
 
-    User->>VM: RECONFIG
+    alt user
+        User->>VM: presses AC or DC
+    else app
+        Note over VM: startup, data is back,<br/>or not confirmed for 5 s
+    end
     VM->>UDP: SendConfigAndWaitAckAsync(...)
     UDP->>Device: configuration packet (5 bytes) to port 12346
     Note over UDP: waits up to 3 s
@@ -286,12 +290,18 @@ sequenceDiagram
         Note over UDP: on Ok: FrameAssembler.Reset()
         UDP-->>VM: ConfigStatus
     end
-    VM-->>User: unlock RUN and SINGLE, or show the error
+    Note over VM: Ok: coupling is confirmed
 ```
 
-- Only one RECONFIG runs at a time. A second one returns `AlreadyRunning` at once.
-- Each RECONFIG uses a new source port, so a late answer to an earlier one cannot be mistaken for the current one.
-- The app does not retry. After `NoAck` the settings may have been applied, because the answer itself can get lost. Sending the same configuration again is safe.
+`OscilloscopeViewModel` keeps the coupling in the device equal to the buttons (`SyncCouplingAsync`):
+
+- **When it sends.** At startup, when the user presses AC or DC, when data arrives again after a loss, and every 5 s while no data arrives or the coupling is not confirmed. So the device gets the coupling again after a restart, and a client with a static IP address becomes the stream target without any action of the user.
+- **One at a time.** A change made while a packet waits for its answer is sent right after it. The newest coupling wins.
+- **Temporary failures** (`NoAck`, `Busy`, `SendFailed`, `AlreadyRunning`) are repeated once at once while data arrives, then every 5 s. The same configuration can arrive several times, so applying it again must be safe.
+- **Refusals** (`Invalid`, `ApplyFailed`, `CouplingFailed`, `NotReady`) are not repeated until the user presses a button or the connection was lost. The buttons go back to the coupling confirmed last.
+- **Messages.** One per problem, not one per attempt. Without data and without an answer there is none, because the red border already shows it.
+- **Pauses of the stream** within 3 s after a configuration do not count as a lost connection. Otherwise each configuration could cause the next one.
+- Each configuration uses a new source port, so a late answer to an earlier one cannot be mistaken for the current one.
 
 ### 4.7 How the app checks the stream
 
@@ -424,7 +434,7 @@ Where each setting goes:
 | H-Pos | ✓ | | |
 | Time/Div, trigger channel, trigger level | ✓ | ✓ | |
 | Edge, holdoff | | ✓ | |
-| Coupling | | | ✓ with RECONFIG |
+| Coupling | | | ✓ at once |
 | Calibration factor | | | ✓ at once |
 | Cursor positions | ✓ | | |
 | Math operation, sources, scale, position | ✓ | | |
@@ -438,7 +448,7 @@ The cursor and measure sources only change readouts in the control panel.
 stateDiagram-v2
     direction LR
     [*] --> Stop
-    Stop --> Run: button, after<br/>a successful RECONFIG
+    Stop --> Run: button
     Run --> Single: button
     Single --> Stop: button, or first<br/>triggered capture
 ```
@@ -525,7 +535,7 @@ The **Calibration** soft key opens a menu with one correction factor per channel
 - **Where it is stored and acts.** In the device, see [4.8](#48-calibration-requests). The app stores nothing and never applies a factor itself; it converts every frame with its preamble. Trigger, display, cursors and measurements therefore all see the corrected values, and the calibration stays with the device, whichever tablet connects. A stopped trace is not rescaled.
 - **Reading.** While the menu is open, `OscilloscopeViewModel.PollCalibrationAsync()` reads the factors every 500 ms. Until a factor is known it shows `—` and its < > buttons are off. A failed request shows why in `CalibrationStatusText` and is retried with the next poll.
 - **Writing.** < >, Reset and the entry show the new factor at once and raise `CalibrationFactorRequested`. The main ViewModel writes it (`WriteCalibrationAsync()`) and shows the factor of the reply, which is what the device stored. If a write fails, the factor shows `—`. A reply that is older than the newest write of the channel is ignored, and the poll skips a channel while one of its writes is in flight.
-- **Requests and RECONFIG** share one lock in `OscilloscopeUdpService`, so a reply always belongs to the request in flight. A calibration request waits up to 5 s for the lock and 1 s for its reply; RECONFIG waits up to 1.5 s for the lock, so a poll in flight does not reject it.
+- **Requests and configurations** share one lock in `OscilloscopeUdpService`, so a reply always belongs to the request in flight. A calibration request waits up to 5 s for the lock and 1 s for its reply; a configuration waits up to 1.5 s for the lock, so a poll in flight does not reject it.
 
 ## 7. Threading
 
@@ -662,7 +672,6 @@ classDiagram
         +ObservableCollection~ChannelViewModel~ Channels
         +AcquisitionMode AcquisitionMode
         +AcquisitionDisplayState AcquisitionDisplayState
-        +bool IsReconfigDone
         +bool IsDataLive
         +ControlPanel ActivePanel
         +string CalibrationStatusText
@@ -683,7 +692,6 @@ classDiagram
         +float HoldoffSeconds
         +event DisplayInvalidated
         +CycleAcquisitionModeCommand
-        +ReconfigCommand
         +TogglePanelCommand
         +SetDisplayModeCommand
         +CycleXChannelCommand
@@ -699,6 +707,8 @@ classDiagram
         +ShowHoldoffEntryCommand
         +CommitHoldoffEntryCommand
         -ConnectToOscilloscope()
+        -KeepCouplingSyncedAsync() Task
+        -SyncCouplingAsync() Task
         -PollCalibrationAsync(CancellationToken) Task
         -PushEngineSettings()
         -CanShowResult() bool
@@ -717,6 +727,7 @@ classDiagram
         +float VoltDivSliderLogValue
         +float CalibrationFactor
         +bool IsCalibrationFactorKnown
+        +event CouplingRequested()
         +event CalibrationFactorRequested(ChannelViewModel, float)
         +ToggleVisibilityCommand
         +OffsetDragCompletedCommand
@@ -1299,7 +1310,7 @@ Always change app and device together. If the frame layout changes, also change 
 
 ### Add more channels
 
-Changing `ChannelCount` is not enough. Two channels are fixed in the frame layout, the configuration packet, `RawFrame`, `FrameAssembler`, `OscilloscopeUdpService` and `ReconfigAsync()`. Engine, models, drawing and the channel list already work with any number, and colors for four channels exist.
+Changing `ChannelCount` is not enough. Two channels are fixed in the frame layout, the configuration packet, `RawFrame`, `FrameAssembler`, `OscilloscopeUdpService` and `SyncCouplingAsync()`. Engine, models, drawing and the channel list already work with any number, and colors for four channels exist.
 
 ## 10. Known limitations
 

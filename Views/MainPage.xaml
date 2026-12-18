@@ -98,14 +98,10 @@
                                VerticalOptions="Center"/>
                     </HorizontalStackLayout>
 
-                    <!-- Acquisition + RECONFIG -->
+                    <!-- Acquisition -->
                     <Button Text="{Binding AcquisitionModeText}"
                             Command="{Binding CycleAcquisitionModeCommand}"
                             BackgroundColor="{Binding AcquisitionMode, Converter={StaticResource AcquisitionModeColorConverter}}"
-                            Style="{StaticResource OscToggleButton}"/>
-                    <Button Text="RECONFIG"
-                            Command="{Binding ReconfigCommand}"
-                            BackgroundColor="{StaticResource Accent}"
                             Style="{StaticResource OscToggleButton}"/>
 
                     <!-- Main menu: shown while no soft key is selected -->

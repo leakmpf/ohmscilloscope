@@ -16,6 +16,6 @@ public class ReceivedFrame
     public int Count { get; set; }
 
     /// <summary>True when samples before this frame are not contiguous with it
-    /// (lost packets, device restart or RECONFIG).</summary>
+    /// (lost packets, device restart or a new configuration).</summary>
     public bool Discontinuity { get; set; }
 }

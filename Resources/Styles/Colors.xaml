@@ -60,7 +60,7 @@
     <Color x:Key="OscCursor">#c77dff</Color>
 
     <!-- Math trace -->
-    <Color x:Key="OscMath">#dbc70c</Color>
+    <Color x:Key="OscMath">#ff5cf0</Color>
 
     <!-- Ask AI menu: chat bubbles of the user (dark accent) and of the assistant -->
     <Color x:Key="OscAskAiUserBubble">#6e1414</Color>

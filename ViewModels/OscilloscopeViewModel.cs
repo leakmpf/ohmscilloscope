@@ -27,9 +27,16 @@ public partial class OscilloscopeViewModel : ObservableObject
     public static readonly double TimeDivSliderMinimum = Math.Log10(MinTimeDivSeconds);
     public static readonly double TimeDivSliderMaximum = Math.Log10(MaxTimeDivSeconds);
 
-    // Trigger level slider, in volts: the full display height at the largest Volt/Div.
-    public const double MaxTriggerLevelVolts = DisplaySettings.GridDivisions / 2.0 * ChannelViewModel.MaxVoltDiv;
-    public const double MinTriggerLevelVolts = -MaxTriggerLevelVolts;
+    // Trigger level in volts. Like the channel position slider: the slider covers ±5 V around the
+    // center of the current field, and releasing it at an edge moves to the next field. Fields
+    // -4..4 reach ±25 V, the full display height at 5 V/div, and the slider stays fine enough for
+    // small signals.
+    public const double TriggerLevelSliderMinimum = -TriggerLevelFieldVolts;
+    public const double TriggerLevelSliderMaximum = TriggerLevelFieldVolts;
+
+    private const float TriggerLevelFieldVolts         = 5f;
+    private const int   MaxTriggerLevelField           = 4;
+    private const float TriggerLevelEdgeToleranceVolts = 0.1f;
 
     private const float  StepEpsilon         = 1e-9f;   // tolerance when comparing against step values
     private const double MinResultIntervalMs = 16;      // no point in building more than ~60 results/s
@@ -143,8 +150,15 @@ public partial class OscilloscopeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(SelectedTriggerChannel))]
     private int triggerChannel;
 
+    // Trigger level in volts (±25 V), set through TriggerLevelSliderValue
     [ObservableProperty]
     private float triggerLevel;
+
+    // Slider position relative to the center of the current field (±5 V)
+    [ObservableProperty]
+    private float triggerLevelSliderValue;
+
+    private int _triggerLevelField;   // -MaxTriggerLevelField..MaxTriggerLevelField, center at _triggerLevelField × TriggerLevelFieldVolts
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRisingEdge))]
@@ -349,6 +363,9 @@ public partial class OscilloscopeViewModel : ObservableObject
         Invalidate();
     }
 
+    partial void OnTriggerLevelSliderValueChanged(float value) =>
+        TriggerLevel = _triggerLevelField * TriggerLevelFieldVolts + value;
+
     partial void OnTriggerEdgeModeChanged(TriggerEdgeMode value) => PushEngineSettings();
 
     partial void OnTriggerHorizPositionChanged(float value)
@@ -457,6 +474,28 @@ public partial class OscilloscopeViewModel : ObservableObject
         if (seconds.HasValue)
             TimeDivSeconds = Math.Clamp(seconds.Value, MinTimeDivSeconds, MaxTimeDivSeconds);
         IsTimeDivEntryVisible = false;
+    }
+
+    /// <summary>
+    /// Released at an edge: move to the next field. The slider jumps back by one field width,
+    /// so the thumb lands in the middle and the level stays the same. Only on release, see
+    /// <see cref="ChannelViewModel"/> (OffsetDragCompleted).
+    /// </summary>
+    [RelayCommand]
+    private void TriggerLevelDragCompleted()
+    {
+        if (TriggerLevelSliderValue >= TriggerLevelFieldVolts - TriggerLevelEdgeToleranceVolts
+            && _triggerLevelField < MaxTriggerLevelField)
+        {
+            _triggerLevelField++;
+            TriggerLevelSliderValue -= TriggerLevelFieldVolts;
+        }
+        else if (TriggerLevelSliderValue <= -TriggerLevelFieldVolts + TriggerLevelEdgeToleranceVolts
+                 && _triggerLevelField > -MaxTriggerLevelField)
+        {
+            _triggerLevelField--;
+            TriggerLevelSliderValue += TriggerLevelFieldVolts;
+        }
     }
 
     // Only visible channels can be the trigger source; with all channels hidden nothing changes.

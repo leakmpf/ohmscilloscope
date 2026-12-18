@@ -218,11 +218,13 @@
                                                             Command="{Binding CycleTriggerChannelCommand}"/>
 
                                         <!-- Trigger Level Slider: accent-colored like the edge
-                                             buttons and H-Pos, independent of the trigger channel -->
+                                             buttons and H-Pos, independent of the trigger channel.
+                                             Releasing at an edge moves on by 5 V (see OscilloscopeViewModel) -->
                                         <Slider Grid.Column="1"
-                                                Minimum="{x:Static vm:OscilloscopeViewModel.MinTriggerLevelVolts}"
-                                                Maximum="{x:Static vm:OscilloscopeViewModel.MaxTriggerLevelVolts}"
-                                                Value="{Binding TriggerLevel, Mode=TwoWay}"
+                                                Minimum="{x:Static vm:OscilloscopeViewModel.TriggerLevelSliderMinimum}"
+                                                Maximum="{x:Static vm:OscilloscopeViewModel.TriggerLevelSliderMaximum}"
+                                                Value="{Binding TriggerLevelSliderValue, Mode=TwoWay}"
+                                                DragCompletedCommand="{Binding TriggerLevelDragCompletedCommand}"
                                                 VerticalOptions="Center"
                                                 Style="{StaticResource OscSlider}"/>
                                     </Grid>

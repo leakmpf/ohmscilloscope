@@ -14,7 +14,7 @@ namespace ohmscilloscope.ViewModels;
 public partial class ChannelViewModel : ObservableObject
 {
     public const float MinVoltDiv = 0.01f;
-    public const float MaxVoltDiv = 2.0f;
+    public const float MaxVoltDiv = 5.0f;
 
     // Bounds of the log-mapped Volt/Div slider (see VoltDivSliderLogValue).
     public static readonly double VoltDivSliderMinimum = Math.Log10(MinVoltDiv);
@@ -43,7 +43,7 @@ public partial class ChannelViewModel : ObservableObject
     // Display-side Volt/Div in V/div (never sent to the device).
     // The < > buttons jump along this 1-2-5 sequence; slider and typed entry move
     // on the finer 2-significant-digit grid (see QuantizeVoltDiv).
-    private static readonly float[] VoltDivButtonSteps = [0.01f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1.0f, 2.0f];
+    private static readonly float[] VoltDivButtonSteps = [0.01f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f];
 
     // A hidden channel collapses its settings in the view; only badge and offset slider stay.
     [ObservableProperty]
@@ -352,7 +352,7 @@ public partial class ChannelViewModel : ObservableObject
 
     /// <summary>
     /// Snaps a volts/div value onto the 2-significant-digit grid: the quantum is 10%
-    /// of the current decade (1 mV in [10,100) mV, 10 mV in [0.1,1) V, 0.1 V in [1,2] V).
+    /// of the current decade (1 mV in [10,100) mV, 10 mV in [0.1,1) V, 0.1 V in [1,5] V).
     /// Typed entry values round up to the next grid value; everything else rounds to nearest.
     /// </summary>
     private static float QuantizeVoltDiv(float volts, bool roundUp)

@@ -414,8 +414,8 @@ sequenceDiagram
     participant D as OscilloscopeDrawable
 
     User->>Slider: drag
-    Slider->>VM: TriggerLevel (two-way binding)
-    VM->>VM: OnTriggerLevelChanged
+    Slider->>VM: TriggerLevelSliderValue (two-way binding)
+    VM->>VM: TriggerLevel = field center + slider value
     VM->>DS: TriggerLevel
     VM->>Eng: Configure(AcquisitionSettings)
     Note over Eng: applies at the start of the next cycle
@@ -687,6 +687,8 @@ classDiagram
         +float TimeDivSliderLogValue
         +int TriggerChannel
         +float TriggerLevel
+        +float TriggerLevelSliderValue
+        +TriggerLevelDragCompletedCommand
         +TriggerEdgeMode TriggerEdgeMode
         +float TriggerHorizPosition
         +float HoldoffSeconds
@@ -1321,5 +1323,4 @@ Changing `ChannelCount` is not enough. Two channels are fixed in the frame layou
 - **No measurements, cursors or trigger on the math trace.** Their sources are channels only.
 - **No offset correction.** The calibration scales a channel, but does not correct a zero offset.
 - **Calibration needs the device.** Without a connection the calibration menu shows `—` and cannot change anything.
-- **The trigger level slider reaches ±10 V.** This is the full display height at 2 V/div. Signals can be larger, but the trigger level cannot follow them.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.

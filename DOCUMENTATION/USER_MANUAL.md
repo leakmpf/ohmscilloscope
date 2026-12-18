@@ -88,7 +88,7 @@ The trace connects the samples with straight lines, so it looks angular when onl
 The trigger keeps a repeating signal in place. It looks for the moment at which the signal crosses the trigger level.
 
 - **Channel badge:** tap it to switch to the next visible channel.
-- **Level slider:** moves the dashed trigger line, from −10 V to +10 V.
+- **Level slider:** moves the dashed trigger line by up to 5 V up or down. Drag it to one end and release it to move on by 5 V. This reaches up to ±25 V.
 - **Rising / Falling:** the direction in which the signal has to cross the level.
 - **H-Pos:** where the trigger point appears: 0 % is left, 50 % is the center, 100 % is right.
 - **Holdoff:** ignores further edges for a time after a trigger. Use it for signals with several edges per period, such as bursts. Set it to about the length of one repetition. Choose a step from **Off** to 1 s with `<` and `>`, or tap the value and type it, for example `14.3ms`. Typing `off` or `0` switches it off.
@@ -125,9 +125,9 @@ If the device refuses a change, the buttons go back to the coupling it accepted 
 
 ### Volt/Div
 
-Sets the vertical scale from 10 mV to 2 V per division.
+Sets the vertical scale from 10 mV to 5 V per division.
 
-- **`<` and `>`** step through 10, 20, 50, 100, 200, 500 mV, 1 and 2 V.
+- **`<` and `>`** step through 10, 20, 50, 100, 200, 500 mV, 1, 2 and 5 V.
 - **The slider** allows finer steps.
 - **Tap the value** to type it, for example `500mV` or `0,5 V`. A number without a unit is in volts.
 

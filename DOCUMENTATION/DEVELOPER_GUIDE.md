@@ -989,6 +989,7 @@ classDiagram
 ```mermaid
 classDiagram
     class RawFrame {
+        +uint FrameId
         +bool Discontinuity
         +float XIncrement
         +float[] YIncrement

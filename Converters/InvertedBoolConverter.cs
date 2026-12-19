@@ -11,5 +11,5 @@ public class InvertedBoolConverter : IValueConverter
         value is bool boolValue ? !boolValue : false;
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is bool boolValue ? !boolValue : false;
+        throw new NotSupportedException();
 }

@@ -42,9 +42,9 @@
     <Color x:Key="OscChannelGroupBg">#333333</Color>
     <!-- OscChannel{i}: read by index (AppRes.ChannelColor); 2 and 3 are ready for more channels -->
     <Color x:Key="OscChannel0">#ffaa00</Color>
-    <Color x:Key="OscChannel1">#acd4f5</Color>
+    <Color x:Key="OscChannel1">#96ed85</Color> 
     <Color x:Key="OscChannel2">#e485ed</Color>
-    <Color x:Key="OscChannel3">#96ed85</Color>
+    <Color x:Key="OscChannel3">#acd4f5</Color>
     
     <Color x:Key="OscTrigger">#ff3030</Color>
     <Color x:Key="OscGridLine">#2a1a1a</Color>
@@ -55,6 +55,22 @@
     <Color x:Key="OscXYTrace">#ff5cf0</Color>
     <Color x:Key="OscXYGridDot">#3a2a3a</Color>
     <Color x:Key="OscXYGridCenter">#5a4a5a</Color>
+
+    <!-- Cursors -->
+    <Color x:Key="OscCursor">#c77dff</Color>
+
+    <!-- Math trace -->
+    <Color x:Key="OscMath">#ff5cf0</Color>
+
+    <!-- Ask AI menu: chat bubbles of the user (dark accent) and of the assistant -->
+    <Color x:Key="OscAskAiUserBubble">#6e1414</Color>
+    <Color x:Key="OscAskAiBotBubble">#3c3c3c</Color>
+
+    <!-- Soft keys under the display: dark bezel keys, the selected one in Accent -->
+    <Color x:Key="OscSoftKeyBg">#303030</Color>
+
+    <!-- Readouts in the measure and cursor menus -->
+    <Color x:Key="OscReadoutValue">#f0f0f0</Color>
 
     <Color x:Key="OscRunMode">#10AE4D</Color>
     <Color x:Key="OscSingleMode">#dbc70c</Color>

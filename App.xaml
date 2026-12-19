@@ -1,13 +1,18 @@
 ﻿<?xml version = "1.0" encoding = "UTF-8" ?>
 <Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:local="clr-namespace:ohmscilloscope"
              xmlns:conv="clr-namespace:ohmscilloscope.Converters"
              x:Class="ohmscilloscope.App">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+                <!-- Converters the slider styles use: after the colors they need, before Styles.xaml -->
+                <ResourceDictionary>
+                    <!-- Cursor and math sliders: own color while on, grey with an outline while off -->
+                    <conv:BoolToSliderColorConverter x:Key="CursorSliderColorConverter" Color="{StaticResource OscCursor}" />
+                    <conv:BoolToSliderColorConverter x:Key="MathSliderColorConverter" Color="{StaticResource OscMath}" />
+                </ResourceDictionary>
                 <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
@@ -19,6 +24,14 @@
             <!-- Accent while a button is active / selected, neutral otherwise -->
             <conv:BoolToColorConverter x:Key="ActiveButtonColorConverter"
                                        TrueColor="{StaticResource Accent}"
+                                       FalseColor="{StaticResource OscControlBg}" />
+            <!-- Soft keys: accent while their menu is open, bezel grey otherwise -->
+            <conv:BoolToColorConverter x:Key="SoftKeyColorConverter"
+                                       TrueColor="{StaticResource Accent}"
+                                       FalseColor="{StaticResource OscSoftKeyBg}" />
+            <!-- Cursor switches: cursor color while the cursor is shown -->
+            <conv:BoolToColorConverter x:Key="CursorButtonColorConverter"
+                                       TrueColor="{StaticResource OscCursor}"
                                        FalseColor="{StaticResource OscControlBg}" />
         </ResourceDictionary>
     </Application.Resources>

@@ -6,7 +6,7 @@ using ohmscilloscope.Models;
 namespace ohmscilloscope.Services;
 
 /// <summary>Receive counters since start, for the diagnostics line in the UI.</summary>
-/// <param name="PacketsPerSecond">Valid packets in the last second (~1100 at 400 kSPS).</param>
+/// <param name="PacketsPerSecond">Valid packets in the last second.</param>
 /// <param name="Lost">Frame ids that never reached the app (WiFi or socket buffer).</param>
 /// <param name="QueueDrops">Packets received but dropped because processing was too slow.</param>
 /// <param name="Late">Late or duplicate packets.</param>
@@ -24,39 +24,42 @@ public readonly record struct UdpStreamStats(
 public class OscilloscopeUdpService : IDisposable
 {
     /// <summary>
-    /// ADC sample rate per channel. Must match SAMPLE_RATE in the ESP firmware
-    /// (adc_com_interface.h): 16 MHz BCLK / 40 BCLK per TDM frame = 400 kHz.
-    /// </summary>
-    public const int SampleRateHz = 400_000;
-
-    /// <summary>
-    /// Magic of the ESP's ACK. The ACK is 5 bytes: magic(4) + status(1, see <see cref="ConfigStatus"/>).
-    /// Older firmware sends only the 4-byte magic, which counts as <see cref="ConfigStatus.Ok"/>.
+    /// Magic of the device's ACK. The ACK is 5 bytes: magic(4) + status(1, see <see cref="ConfigStatus"/>).
     /// </summary>
     public const uint AckMagic = 0xCF000002;
 
-    // ADS7853: 14-bit offset-binary output, 2.5 V internal reference.
-    // Code 0 = −VREF, code 8192 = 0 V (mid-scale), code 16383 = +VREF.
-    private const float AdcMidCode   = 8192f;   // 2^13 — offset-binary midpoint (0 V)
-    private const float AdcHalfRange = 8192f;   // half of 14-bit full-scale
-
-    /// <summary>Port the ESP streams its sample frames to.</summary>
+    /// <summary>Port the device streams its sample frames to.</summary>
     public const int DataPort = 12345;
 
-    private const string EspIp        = "192.168.4.1";
+    private const string DeviceIp     = "192.168.4.1";
     private const int    ConfigPort   = 12346;
-    private const uint   ConfigMagic  = 0xCF000001;
+    private const uint   ConfigMagic  = 0xCF000006;
+    private const int    ConfigLength = 5;
+    private const int    AckLength    = 5;
     private const int    AckTimeoutMs = 3000;
+
+    // Calibration, stored in the device (see ReadCalibrationAsync / WriteCalibrationAsync).
+    private const uint CalGetMagic      = 0xCF000007;
+    private const uint CalSetMagic      = 0xCF000008;
+    private const uint CalReplyMagic    = 0xCF000009;
+    private const int  CalReplyLength   = 8;
+    private const int  CalTimeoutMs     = 1000;
+    private const int  CalLockWaitMs    = 5000;                 // a configuration may run first
+    private const int  ConfigLockWaitMs = CalTimeoutMs + 500;   // a calibration request may run first
+
+    /// <summary>The calibration factor travels as thousandths: 1000 = ×1.000.</summary>
+    private const float CalFactorScale = 1000f;
 
     private const int DataLiveTimeoutMs      = 500;    // no frame for this long = not live
     private const int MonitorIntervalMs      = 100;
     private const int StatsIntervalMs        = 1000;
     private const int MaxLoggedProcessErrors = 10;
+    private const int MaxLoggedConfigErrors  = 10;
 
     private readonly SemaphoreSlim _configLock = new(1, 1);
 
     // Reused for every frame; only touched on the process task.
-    private readonly ReceivedFrame _frame = new() { Rate = SampleRateHz, Samples = [new float[512], new float[512]] };
+    private readonly ReceivedFrame _frame = new() { Samples = [new float[512], new float[512]] };
 
     private UdpReceiver? _udpReceiver;
     private FrameAssembler? _frameAssembler;
@@ -66,6 +69,7 @@ public class OscilloscopeUdpService : IDisposable
     private long _lastFrameTick;    // Environment.TickCount64 of the last valid frame, 0 = none yet
     private long _frameCount;
     private int  _processErrors;    // process task only
+    private int  _configErrors;
 
     /// <summary>
     /// Raised on the UdpReceiver process task (a single thread) for every valid packet.
@@ -116,6 +120,11 @@ public class OscilloscopeUdpService : IDisposable
         _udpReceiver.PacketReceived += _frameAssembler.ProcessPacket;
         _udpReceiver.Start();
 
+        // From the start, not only while data arrives: without the lock the tablet's radio may
+        // doze, so too few packets arrive for the stream to count as live again. Android
+        // applies the lock only in the foreground with the screen on.
+        SetStreamingPowerMode(true);
+
         // Start data live status monitor, off the main thread so a busy UI cannot delay it
         var token = _cancellationTokenSource.Token;
         _ = Task.Run(() => MonitorDataLiveStatus(token));
@@ -131,68 +140,133 @@ public class OscilloscopeUdpService : IDisposable
     }
 
     /// <summary>
-    /// Sends a 9-byte config packet to the ESP and waits for its ACK.
+    /// Sends the coupling of both channels to the device and waits for its ACK.
     ///
-    /// Config packet layout (little-endian, packed):
-    ///   magic(4) + poti1(2) + poti2(2) + mux_flags(1) = 9 bytes
+    /// Config packet layout (little-endian, packed): magic(4) + coupling(1) = 5 bytes.
+    ///   coupling: bits[1:0] = CH1, bits[3:2] = CH2, values of <see cref="CouplingMode"/>.
     /// </summary>
-    public async Task<ConfigStatus> SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode ch1Coupling, CouplingMode ch2Coupling)
+    public async Task<ConfigStatus> SendConfigAndWaitAckAsync(CouplingMode ch1Coupling, CouplingMode ch2Coupling)
     {
-        if (!await _configLock.WaitAsync(0))
+        if (!await _configLock.WaitAsync(ConfigLockWaitMs))
             return ConfigStatus.AlreadyRunning;
 
         try
         {
-            byte[] packet = new byte[9];
+            byte[] packet = new byte[ConfigLength];
             BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(0, 4), ConfigMagic);
-            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4, 2), poti1);
-            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(6, 2), poti2);
-            // CouplingMode matches the firmware's mux_mode_t (DC = 0, AC = 2).
-            // bits[1:0] = CH1, bits[3:2] = CH2.
-            packet[8] = (byte)((byte)ch1Coupling | ((byte)ch2Coupling << 2));
+            packet[4] = (byte)((byte)ch1Coupling | ((byte)ch2Coupling << 2));
 
-            // Ephemeral source port: no bind conflicts; the ESP replies to the port we sent from.
-            using var udp = new UdpClient(0);
-            await udp.SendAsync(packet, packet.Length, EspIp, ConfigPort);
+            byte[]? reply = await RequestAsync(packet, AckMagic, AckLength, AckTimeoutMs);
+            if (reply == null)
+                return ConfigStatus.NoAck;
 
-            using var cts = new CancellationTokenSource(AckTimeoutMs);
-            while (true)
-            {
-                UdpReceiveResult result;
-                try
-                {
-                    result = await udp.ReceiveAsync(cts.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    return ConfigStatus.NoAck;
-                }
+            var status = (ConfigStatus)reply[4];
 
-                if (result.Buffer.Length >= 4 &&
-                    BinaryPrimitives.ReadUInt32LittleEndian(result.Buffer.AsSpan(0, 4)) == AckMagic)
-                {
-                    var status = result.Buffer.Length >= 5
-                        ? (ConfigStatus)result.Buffer[4]
-                        : ConfigStatus.Ok;
+            // Accept the next frame whatever its id: the device may count from 0 again.
+            if (status == ConfigStatus.Ok)
+                _frameAssembler?.Reset();
 
-                    // Harmless with the current firmware (frame ids keep counting);
-                    // needed with old firmware that resets frame_id to 0 on RECONFIG.
-                    if (status == ConfigStatus.Ok)
-                        _frameAssembler?.Reset();
-
-                    return status;
-                }
-                // Not our ACK (stray packet): keep waiting until the timeout.
-            }
+            return status;
         }
         catch (Exception ex)
         {
-            await ErrorLogger.LogErrorAsync("RECONFIG failed", ex);
+            // Repeated every few seconds while the device is out of reach: do not fill the log.
+            if (Interlocked.Increment(ref _configErrors) <= MaxLoggedConfigErrors)
+                await ErrorLogger.LogErrorAsync("Sending the configuration failed", ex);
             return ConfigStatus.SendFailed;
         }
         finally
         {
             _configLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Reads the calibration factor the device stores for one channel.
+    ///
+    /// CAL_GET layout (little-endian, packed): magic(4) + channel(1) = 5 bytes.
+    /// Reply, also to <see cref="WriteCalibrationAsync"/>: magic(4) + status(1) + channel(1)
+    /// + factor(2, thousandths) = 8 bytes. The factor is the stored one.
+    /// </summary>
+    public Task<CalibrationReply> ReadCalibrationAsync(int channelIndex)
+    {
+        byte[] packet = new byte[5];
+        BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(0, 4), CalGetMagic);
+        packet[4] = (byte)channelIndex;
+        return CalibrationRequestAsync(packet, channelIndex);
+    }
+
+    /// <summary>
+    /// Stores the calibration factor of one channel in the device. The device applies it to the
+    /// scale in the frame preamble at once.
+    ///
+    /// CAL_SET layout (little-endian, packed): magic(4) + channel(1) + factor(2) = 7 bytes.
+    /// </summary>
+    public Task<CalibrationReply> WriteCalibrationAsync(int channelIndex, float factor)
+    {
+        byte[] packet = new byte[7];
+        BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(0, 4), CalSetMagic);
+        packet[4] = (byte)channelIndex;
+        BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(5, 2), (ushort)MathF.Round(factor * CalFactorScale));
+        return CalibrationRequestAsync(packet, channelIndex);
+    }
+
+    /// <summary>Sends a calibration request and waits for the reply of the same channel.</summary>
+    private async Task<CalibrationReply> CalibrationRequestAsync(byte[] packet, int channelIndex)
+    {
+        // Requests run one at a time, so a reply always belongs to the request in flight.
+        if (!await _configLock.WaitAsync(CalLockWaitMs))
+            return new CalibrationReply(ConfigStatus.AlreadyRunning, 0f);
+
+        try
+        {
+            byte[]? reply = await RequestAsync(packet, CalReplyMagic, CalReplyLength, CalTimeoutMs);
+            if (reply == null)
+                return new CalibrationReply(ConfigStatus.NoAck, 0f);
+            if (reply[5] != channelIndex)
+                return new CalibrationReply(ConfigStatus.Invalid, 0f);
+
+            ushort factor = BinaryPrimitives.ReadUInt16LittleEndian(reply.AsSpan(6, 2));
+            return new CalibrationReply((ConfigStatus)reply[4], factor / CalFactorScale);
+        }
+        catch (Exception ex)
+        {
+            await ErrorLogger.LogErrorAsync("Calibration request failed", ex);
+            return new CalibrationReply(ConfigStatus.SendFailed, 0f);
+        }
+        finally
+        {
+            _configLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Sends one packet to the device's config port and waits for a reply with this magic.
+    /// Null on timeout. The caller holds <see cref="_configLock"/>.
+    /// </summary>
+    private static async Task<byte[]?> RequestAsync(byte[] packet, uint replyMagic, int minReplyLength, int timeoutMs)
+    {
+        // Ephemeral source port: no bind conflicts; the device replies to the port we sent from.
+        using var udp = new UdpClient(0);
+        await udp.SendAsync(packet, packet.Length, DeviceIp, ConfigPort);
+
+        using var cts = new CancellationTokenSource(timeoutMs);
+        while (true)
+        {
+            UdpReceiveResult result;
+            try
+            {
+                result = await udp.ReceiveAsync(cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+
+            if (result.Buffer.Length >= minReplyLength &&
+                BinaryPrimitives.ReadUInt32LittleEndian(result.Buffer.AsSpan(0, 4)) == replyMagic)
+                return result.Buffer;
+            // Not our reply (stray packet): keep waiting until the timeout.
         }
     }
 
@@ -210,7 +284,7 @@ public class OscilloscopeUdpService : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // Conversion: raw ADC codes -> normalised floats, in reused buffers
+    // Conversion: counts -> volts, in reused buffers
     // -------------------------------------------------------------------------
 
     /// <summary>
@@ -226,8 +300,9 @@ public class OscilloscopeUdpService : IDisposable
         if (_frame.Samples[0].Length < n)
             _frame.Samples = [new float[n], new float[n]];
 
-        Normalise(frame.Channel0, _frame.Samples[0]);
-        Normalise(frame.Channel1, _frame.Samples[1]);
+        ConvertToVolts(frame.Channel0, _frame.Samples[0], frame.YIncrement[0], frame.YOrigin[0]);
+        ConvertToVolts(frame.Channel1, _frame.Samples[1], frame.YIncrement[1], frame.YOrigin[1]);
+        _frame.Rate          = (int)Math.Round(1.0 / frame.XIncrement);
         _frame.Count         = n;
         _frame.Discontinuity = frame.Discontinuity;
 
@@ -246,10 +321,13 @@ public class OscilloscopeUdpService : IDisposable
         }
     }
 
-    private static void Normalise(short[] codes, float[] target)
+    /// <summary>
+    /// Converts counts to volts with the frame's preamble: volts = count × yIncrement + yOrigin.
+    /// </summary>
+    private static void ConvertToVolts(ushort[] counts, float[] target, float yIncrement, float yOrigin)
     {
-        for (int i = 0; i < codes.Length; i++)
-            target[i] = (codes[i] - AdcMidCode) / AdcHalfRange;
+        for (int i = 0; i < counts.Length; i++)
+            target[i] = counts[i] * yIncrement + yOrigin;
     }
 
     // -------------------------------------------------------------------------
@@ -282,7 +360,6 @@ public class OscilloscopeUdpService : IDisposable
                 if (confirmed && live != lastStatus)
                 {
                     lastStatus = live;
-                    SetStreamingPowerMode(live);
                     MainThread.BeginInvokeOnMainThread(() => DataLiveStatusChanged?.Invoke(live));
                 }
 
@@ -324,7 +401,7 @@ public class OscilloscopeUdpService : IDisposable
             _udpReceiver?.SocketErrors ?? 0);
     }
 
-    /// <summary>Android only: keeps WiFi out of power save while the stream is running.</summary>
+    /// <summary>Android only: keeps WiFi out of power save while the receiver runs.</summary>
     private static void SetStreamingPowerMode(bool streaming)
     {
 #if ANDROID

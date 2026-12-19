@@ -9,6 +9,9 @@ public record AcquisitionResult
     // Triggered: pre buffer + search buffer up to the trigger + post buffer (200–300 divs).
     public float[][] DisplaySamples { get; init; } = [];
 
+    // Sample rate of DisplaySamples, as the frames reported it.
+    public int SampleRateHz { get; init; }
+
     // true  → show from end (no-trigger: most recent data on right)
     // false → position-based window around TriggerPointIndex (triggered)
     public bool DisplayFromEnd { get; init; }

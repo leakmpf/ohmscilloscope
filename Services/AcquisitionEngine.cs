@@ -35,7 +35,7 @@ public sealed record AcquisitionSettings(
 public class AcquisitionEngine
 {
     private readonly int _channelCount;
-    private int _sampleRateHz;
+    private int _sampleRateHz;        // reported by the frames, 0 until the first one
     private float _timeDivSeconds;
     private int _triggerChannelIndex;
     private float _triggerLevel;
@@ -86,10 +86,10 @@ public class AcquisitionEngine
 
     private enum AcquisitionPhase { PreFilling, Searching, PostCapture }
 
-    public AcquisitionEngine(int channelCount, int sampleRateHz, AcquisitionSettings settings)
+    /// <summary>The frames bring the sample rate, so the buffers get their size with the first one.</summary>
+    public AcquisitionEngine(int channelCount, AcquisitionSettings settings)
     {
         _channelCount        = channelCount;
-        _sampleRateHz        = sampleRateHz;
         _timeDivSeconds      = settings.TimeDivSeconds;
         _triggerChannelIndex = Math.Clamp(settings.TriggerChannelIndex, 0, channelCount - 1);
         _triggerLevel        = settings.TriggerLevel;
@@ -330,6 +330,7 @@ public class AcquisitionEngine
         {
             State          = AcquisitionDisplayState.NoTriggerFound,
             DisplaySamples = BuildSamples(postCount: 0),
+            SampleRateHz   = _sampleRateHz,
             DisplayFromEnd = true
         });
     }
@@ -350,6 +351,7 @@ public class AcquisitionEngine
         {
             State                   = AcquisitionDisplayState.TriggerFound,
             DisplaySamples          = BuildSamples(_postFillCount),
+            SampleRateHz            = _sampleRateHz,
             DisplayFromEnd          = false,
             TriggerPointIndex       = _preFillCount + _searchFillCount - 1,
             TriggerSubSampleOffset  = _triggerSubSampleOffset

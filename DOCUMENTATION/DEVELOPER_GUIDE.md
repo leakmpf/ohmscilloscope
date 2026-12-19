@@ -2,7 +2,7 @@
 
 How the app is built, how data flows through it and how it talks to the device. The diagrams are written in [Mermaid](https://mermaid.js.org). GitHub renders them directly; in an editor you may need a Mermaid extension.
 
-The firmware lives in its own repository: [joe-mer/ohmsilloscope_mC](https://github.com/joe-mer/ohmsilloscope_mC). Everything said about it here refers to its `main` branch at commit `0c97b96` (2026-12-10).
+The app knows the device only through the [UDP protocol](#4-udp-protocol). How the device is built and how it measures is not part of this project: any device that follows the protocol works. The [Hardware Guide](HARDWARE_GUIDE.md) explains how to build one.
 
 ## Contents
 
@@ -21,20 +21,16 @@ The firmware lives in its own repository: [joe-mer/ohmsilloscope_mC](https://git
 
 ```mermaid
 flowchart LR
-    subgraph device["Device"]
-        probe["Analog board<br/>coupling mux, gain potis"] --> adc["ADS7853 ADC<br/>2 x 14 bit, 400 kSPS"]
-        adc -- "I2S / DMA" --> esp["ESP32-S3<br/>WiFi access point"]
-        esp -- "GPIO, I2C" --> probe
-    end
+    device["Device<br/>WiFi access point"]
     subgraph client["Windows PC or Android tablet"]
         app["OhmScilloscope app"]
     end
-    esp -- "sample stream, UDP 12345" --> app
-    app -- "configuration, UDP 12346" --> esp
-    esp -- "acknowledgement" --> app
+    device -- "sample stream, UDP 12345" --> app
+    app -- "configuration, UDP 12346" --> device
+    device -- "acknowledgement" --> app
 ```
 
-The device samples and streams without interpreting the signal. Trigger, scaling and drawing all happen in the app. Only gain and coupling are set on the device.
+The device sends samples together with their scale in volts and seconds. Trigger, scaling to the display and drawing all happen in the app. The app sets only the coupling and the [calibration](#calibration) factors on the device.
 
 ## 2. Getting started
 
@@ -52,19 +48,6 @@ Always pass `-f`, otherwise all target platforms are built. The Windows build do
 
 There is no test project. Errors are written to `results/errors.log` in the app data directory (`FileSystem.AppDataDirectory`).
 
-### Test without the analog board
-
-The firmware can generate its own signals. The switches are in `ohmszi/main/build_flags.h`:
-
-| Flag | Effect |
-|---|---|
-| `ADC_SIM` | Streams generated samples: a sine on channel 1, a square wave on channel 2. |
-| `SIM_DIODE_CURVE` | With `ADC_SIM`: a diode curve instead, for X-Y mode. |
-| `NO_HARDWARE_FLAG` | Skips the access to the gain potis, so RECONFIG succeeds without the board. |
-| `STATS` | Prints throughput and drop counters to the serial console once per second. |
-
-All four are switched on in the referenced commit. For real measurements, switch off the first three.
-
 ## 3. Code structure
 
 The app follows MVVM and uses the source generators of CommunityToolkit.Mvvm.
@@ -72,18 +55,18 @@ The app follows MVVM and uses the source generators of CommunityToolkit.Mvvm.
 ```mermaid
 flowchart TB
     subgraph view["View layer"]
-        Views["Views<br/>MainPage, ChannelBadge, ChannelSlider"]
+        Views["Views<br/>MainPage, ChannelBadge, OutlinedSlider"]
         Converters["Converters<br/>state to color"]
         Drawing["Drawing<br/>OscilloscopeDrawable, TraceDecimator"]
     end
     subgraph vm["ViewModel layer"]
-        ViewModels["ViewModels<br/>OscilloscopeViewModel, ChannelViewModel"]
+        ViewModels["ViewModels<br/>OscilloscopeViewModel, ChannelViewModel,<br/>CursorViewModel, MeasureViewModel"]
     end
     subgraph service["Service layer"]
-        Services["Services<br/>UDP, acquisition engine, dialogs"]
+        Services["Services<br/>UDP, acquisition engine,<br/>measurements, math, dialogs"]
     end
     Models["Models<br/>plain data"]
-    Helpers["Helpers<br/>UnitFormat, ErrorLogger, AppRes"]
+    Helpers["Helpers<br/>UnitFormat, DisplayWindow, ErrorLogger, AppRes"]
 
     Views -- "bindings, commands" --> ViewModels
     Views --> Converters
@@ -101,12 +84,12 @@ flowchart TB
 | Folder | Content | Rule |
 |---|---|---|
 | `Models/` | Enums, records and simple data classes | No UI, no logic |
-| `Services/` | Network, trigger, dialogs | Knows neither ViewModels nor Views |
+| `Services/` | Network, trigger, measurements, math trace, dialogs, file launcher | Knows neither ViewModels nor Views |
 | `ViewModels/` | State and commands | Never colors, never a `Page` |
 | `Views/` | XAML with minimal code-behind | Only wiring |
 | `Converters/` | Turns state into colors | Registered in `App.xaml` |
 | `Drawing/` | Renders the display | Reads `ChannelData` and `DisplaySettings`, owns no state |
-| `Helpers/` | Formatting, logging, resources | `AppRes` only for the view layer |
+| `Helpers/` | Formatting, visible window, logging, resources | `AppRes` only for the view layer |
 | `Platforms/` | Platform entry points and platform code | Shared code uses `partial` methods or small `#if` blocks |
 | `Resources/` | Colors, styles, fonts, icons | All colors are in `Styles/Colors.xaml` |
 
@@ -122,11 +105,11 @@ sequenceDiagram
     participant UDP as OscilloscopeUdpService
 
     P->>M: CreateMauiApp()
-    M->>M: ChannelSlider.RegisterOutline()
-    M->>DI: IDialogService and OscilloscopeViewModel (singleton)
+    M->>M: OutlinedSlider.RegisterOutline()
+    M->>DI: IDialogService, IFileLauncher and OscilloscopeViewModel (singleton)
     M->>DI: MainPage (transient)
     Note over P,DI: App creates the window with AppShell, which requests MainPage
-    DI->>VM: new OscilloscopeViewModel(dialogService)
+    DI->>VM: new OscilloscopeViewModel(dialogService, fileLauncher)
     VM->>VM: create AcquisitionEngine
     VM->>UDP: new, subscribe to events, Start()
     DI->>Page: new MainPage(viewModel)
@@ -137,19 +120,13 @@ The connection is opened once and lives as long as the app. The ViewModel create
 
 ## 4. UDP protocol
 
-This section describes the wire format as implemented on both sides. The relevant files are:
-
-| Topic | App | Firmware (`ohmszi/main/`) |
-|---|---|---|
-| Sample stream | `FrameAssembler.cs`, `OscilloscopeUdpService.cs` | `udp_outstream.c/.h`, `adc_streaming.c` |
-| Configuration | `OscilloscopeUdpService.cs` | `ohmszi_config.c`, `ohmszi_config_types.h` |
-| Access point | – | `wifi_ap.c/.h` |
+This section is the specification the device has to follow. In the app, `FrameAssembler.cs` and `OscilloscopeUdpService.cs` implement the sample stream, `OscilloscopeUdpService.cs` the configuration and the calibration.
 
 ### 4.1 Network
 
 | Property | Value |
 |---|---|
-| WiFi | Access point of the device, SSID `ohmscilloscope`, WPA2, channel 6, one client |
+| WiFi | Access point of the device, SSID `ohmscilloscope`, WPA2, one client |
 | Device address | `192.168.4.1` |
 | Client address | Assigned by DHCP |
 | Byte order | Little-endian, packed structures |
@@ -157,85 +134,85 @@ This section describes the wire format as implemented on both sides. The relevan
 | Port | Direction | Content |
 |---|---|---|
 | 12345 on the client | Device to app | [Sample frames](#42-sample-frame) |
-| 12346 on the device | App to device | [Configuration packet](#43-configuration-packet) |
-| Source port of the configuration packet | Device to app | [Acknowledgement](#44-acknowledgement) |
+| 12346 on the device | App to device | [Configuration packet](#43-configuration-packet), [calibration requests](#48-calibration-requests) |
+| Source port of the request | Device to app | [Acknowledgement](#44-acknowledgement), [calibration reply](#48-calibration-requests) |
 
 There is no handshake or keep-alive. UDP does not guarantee delivery: lost sample frames are detected but never sent again.
 
 ### 4.2 Sample frame
 
-1468 bytes: a 12-byte header and 364 sample pairs. With the UDP and IP headers this makes 1496 bytes, so a frame fits into one 1500-byte MTU and is never fragmented.
+1472 bytes: a 32-byte header and 360 sample pairs. With the UDP and IP headers this makes 1500 bytes, so a frame fits exactly into one 1500-byte MTU and is never fragmented.
 
 ```mermaid
 packet-beta
 title Sample frame, bit offsets
-0-31: "magic = 0xADCD0004"
+0-31: "magic = 0xADCD0005"
 32-63: "frame_id"
-64-79: "n_pairs = 364"
+64-79: "n_pairs = 360"
 80-95: "flags"
-96-111: "pair 0: CH1"
-112-127: "pair 0: CH2"
-128-143: "pair 1: CH1"
-144-159: "pair 1: CH2"
-160-191: "... up to pair 363"
+96-127: "x_increment"
+128-159: "y_increment CH1"
+160-191: "y_increment CH2"
+192-223: "y_origin CH1"
+224-255: "y_origin CH2"
+256-271: "pair 0: CH1"
+272-287: "pair 0: CH2"
+288-319: "... up to pair 359"
 ```
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 4 | `magic` | `0xADCD0004`. Identifies the format version. |
+| 0 | 4 | `magic` | `0xADCD0005`. Identifies the format version. |
 | 4 | 4 | `frame_id` | Counts up by 1 for every frame sent. Starts at 0 only when the device boots. |
-| 8 | 2 | `n_pairs` | Number of sample pairs. The device sends 364, the app accepts 1 to 368. |
+| 8 | 2 | `n_pairs` | Number of sample pairs. The device sends 360, the app accepts 1 to 360. |
 | 10 | 2 | `flags` | Bit 0: discontinuity. All other bits are reserved. |
-| 12 | 4 × n_pairs | samples | Alternating CH1 and CH2, each a `uint16` |
+| 12 | 4 | `x_increment` | `float32`, seconds between two samples of a channel |
+| 16 | 4 | `y_increment[0]` | `float32`, volts per count of channel 1 |
+| 20 | 4 | `y_increment[1]` | `float32`, volts per count of channel 2 |
+| 24 | 4 | `y_origin[0]` | `float32`, volts at count 0 of channel 1 |
+| 28 | 4 | `y_origin[1]` | `float32`, volts at count 0 of channel 2 |
+| 32 | 4 × n_pairs | samples | Alternating CH1 and CH2, each a `uint16` count |
 
-**Samples** are 14-bit offset-binary ADC codes. The app normalizes them:
+**The preamble** (`x_increment`, `y_increment`, `y_origin`) works like the waveform preamble of a lab scope (Rigol `:WAV:PRE?`, Tektronix `WFMOutpre?`). It is in physical units, so the app needs to know nothing about the device:
 
-| ADC code | Normalized value | Voltage at the ADC |
-|---|---|---|
-| 0 | −1.0 | −2.5 V |
-| 8192 | 0.0 | 0 V |
-| 16383 | just under +1.0 | just under +2.5 V |
+`volts at the input = count × y_increment + y_origin`
 
-`normalized = (code − 8192) / 8192`
+The device sends the preamble that is valid for the samples of the same frame, with all its own corrections and the calibration factor included. It may change from frame to frame: a trace keeps its height in volts, only Volt/Div sizes it.
 
-**Example**, the first frame after boot: `04 00 CD AD` `00 00 00 00` `6C 01` `01 00` …, which is magic, frame 0, 364 pairs and the discontinuity flag.
+The app converts every sample to volts as soon as it arrives, so trigger, drawing, cursors and measurements all work in volts.
 
-**Data rate:** at 400 000 pairs per second the device sends about 1099 frames per second, one every 0.91 ms. That is 12.9 Mbit/s of UDP payload.
+**The sample rate is part of the preamble** (`x_increment`). The app takes it from every frame and has no default of its own.
 
-**The sample rate is not part of the protocol.** The app uses the constant `OscilloscopeUdpService.SampleRateHz`, which must match `SAMPLE_RATE` in the firmware (`adc_com_interface.h`). See [Known limitations](#10-known-limitations).
+**Example**, a first frame after boot with 1 µs between samples: `05 00 CD AD` `00 00 00 00` `68 01` `01 00` `BD 37 86 35` …, which is magic, frame 0, 360 pairs, the discontinuity flag and 1 µs.
 
 ### 4.3 Configuration packet
 
-9 bytes, sent when the user presses RECONFIG.
+5 bytes. It holds the coupling only. The app sends it when the user changes the coupling, at startup, after every connect, and again until the device confirms it (see [4.6](#46-configuration)).
 
 ```mermaid
 packet-beta
 title Configuration packet, bit offsets
-0-31: "magic = 0xCF000001"
-32-47: "poti1"
-48-63: "poti2"
-64-71: "mux_flags"
+0-31: "magic = 0xCF000006"
+32-39: "coupling"
 ```
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 4 | `magic` | `0xCF000001` |
-| 4 | 2 | `poti1` | Gain poti of channel 1, 0 to 1023 |
-| 6 | 2 | `poti2` | Gain poti of channel 2, 0 to 1023 |
-| 8 | 1 | `mux_flags` | Bits 1:0 coupling of channel 1, bits 3:2 coupling of channel 2 |
+| 0 | 4 | `magic` | `0xCF000006` |
+| 4 | 1 | `coupling` | Bits 1:0 coupling of channel 1, bits 3:2 coupling of channel 2 |
 
-Coupling is `0` for DC and `2` for AC. The values 1 and 3 were the former 50 Ω modes; the device rejects them. This leaves four valid values for `mux_flags`:
+Coupling is `0` for DC and `2` for AC; `1` and `3` are invalid. This leaves four valid values:
 
-| `mux_flags` | Channel 1 | Channel 2 |
+| `coupling` | Channel 1 | Channel 2 |
 |---|---|---|
 | `0x00` | DC | DC |
 | `0x02` | AC | DC |
 | `0x08` | DC | AC |
 | `0x0A` | AC | AC |
 
-The app offers ten gain steps: 0, 114, 227, 341, 455, 568, 682, 796, 909 and 1023.
+**Example**, channel 1 DC, channel 2 AC: `06 00 00 CF` `08`.
 
-**Example**, gain 114 and 1023, channel 1 DC, channel 2 AC: `01 00 00 CF` `72 00` `FF 03` `08`.
+The magics `0xCF000001` and `0xCF000003` to `0xCF000005` belonged to earlier packets. Do not use them again.
 
 ### 4.4 Acknowledgement
 
@@ -248,96 +225,83 @@ title Acknowledgement, bit offsets
 32-39: "status"
 ```
 
-| Status | Firmware | App (`ConfigStatus`) | Meaning |
-|---|---|---|---|
-| 0 | `CFG_OK` | `Ok` | Settings applied |
-| 1 | `CFG_ERR_INVALID` | `Invalid` | Poti value above 1023 or invalid coupling bits |
-| 2 | `CFG_ERR_BUSY` | `Busy` | The ADC task did not pause within 500 ms. Nothing was changed. |
-| 3 | `CFG_ERR_POTI` | `PotiFailed` | Writing or reading back a poti failed after three tries |
-| 4 | `CFG_ERR_MUX` | `MuxFailed` | Setting the coupling switch failed |
-| 5 | `CFG_ERR_NO_HW` | `NoHardware` | Potis or coupling switch were not found at boot |
+| Status | App (`ConfigStatus`) | Meaning |
+|---|---|---|
+| 0 | `Ok` | Settings applied |
+| 1 | `Invalid` | Invalid coupling bits |
+| 2 | `Busy` | The device was busy. Nothing was changed. |
+| 3 | `ApplyFailed` | The device could not apply the settings |
+| 4 | `CouplingFailed` | The device could not switch the coupling |
+| 5 | `NotReady` | The device did not start up correctly |
+| 6 | `StorageFailed` | Only in the [calibration reply](#48-calibration-requests): the factor could not be read or stored |
 
 The app adds three results of its own that never appear on the wire: `NoAck` (100), `SendFailed` (101) and `AlreadyRunning` (102).
-
-Older firmware sends only the 4-byte magic. The app treats this as `Ok`.
 
 ### 4.5 Connection and streaming
 
 ```mermaid
 sequenceDiagram
     participant App
-    participant ESP as ESP32-S3
+    participant Device
 
     Note over App: listens on UDP 12345 from startup
-    App->>ESP: the PC or tablet joins the WiFi network
-    ESP->>App: IP address by DHCP
-    Note over ESP: stream target = this address, start ADC
-    ESP->>App: frame n, discontinuity = 1
-    loop about every 0.91 ms
-        ESP->>App: frame n+1, n+2, ...
+    App->>Device: the PC or tablet joins the WiFi network
+    Device->>App: IP address by DHCP
+    Note over Device: stream target = this address
+    Device->>App: frame n, discontinuity = 1
+    loop stream
+        Device->>App: frame n+1, n+2, ...
     end
     Note over App: live as soon as a frame arrived within the last 500 ms
-    App--xESP: client leaves the network
-    Note over ESP: stop sending, stop the ADC after 5 s
+    App--xDevice: client leaves the network
+    Note over Device: stop sending
     Note over App: no frame for 500 ms: not live, red border
 ```
 
 - The device streams as soon as a client has an IP address. The app does not need to ask for it.
-- Every configuration packet with the right size and magic also makes its sender the stream target, even if its values are rejected. This covers clients with a static IP address.
-- `frame_id` keeps counting across reconnects and RECONFIG.
+- Every configuration packet with the right size and magic makes its sender the stream target, even if its values are rejected. This covers clients with a static IP address.
+- `frame_id` keeps counting across reconnects and configurations.
 
-States of the streaming task on the device:
+The device sets the discontinuity flag on the first frame of a stream, after a configuration, and whenever samples are missing before a frame. It may send a frame twice with the same `frame_id`; the app drops the second one.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Waiting
-    Waiting --> Streaming: client got an IP address<br/>or sent a configuration
-    Streaming --> Waiting: client left
-    Streaming --> Streaming: new configuration, or more than 200 ms behind<br/>drop old samples, set discontinuity
-```
-
-If the WiFi transmit buffers are full, the device repeats the same frame with the same `frame_id`.
-
-### 4.6 RECONFIG
+### 4.6 Configuration
 
 ```mermaid
 sequenceDiagram
     actor User
     participant VM as OscilloscopeViewModel
     participant UDP as OscilloscopeUdpService
-    participant Cfg as ESP config task
-    participant ADC as ESP ADC task
+    participant Device
 
-    User->>VM: RECONFIG
+    alt user
+        User->>VM: presses AC or DC
+    else app
+        Note over VM: startup, data is back,<br/>or not confirmed for 5 s
+    end
     VM->>UDP: SendConfigAndWaitAckAsync(...)
-    UDP->>Cfg: configuration packet (9 bytes) to port 12346
+    UDP->>Device: configuration packet (5 bytes) to port 12346
     Note over UDP: waits up to 3 s
     alt wrong size or magic
-        Note over Cfg: ignored, no answer
+        Note over Device: ignored, no answer
         UDP-->>VM: NoAck after 3 s
-    else values invalid or hardware missing
-        Cfg->>UDP: ACK with status 1 or 5
-        UDP-->>VM: Invalid or NoHardware
-    else valid
-        Cfg->>ADC: request pause
-        alt ADC task paused within 500 ms
-            ADC-->>Cfg: at checkpoint
-            Note over Cfg: mark old samples as outdated,<br/>write potis, set coupling, settle for 5 ms
-            Cfg->>ADC: resume
-            Cfg->>UDP: ACK with status 0, 3 or 4
-        else timeout
-            Cfg->>ADC: cancel request
-            Cfg->>UDP: ACK with status 2
-        end
+    else
+        Note over Device: check and apply the settings
+        Device->>UDP: ACK with status
         Note over UDP: on Ok: FrameAssembler.Reset()
         UDP-->>VM: ConfigStatus
     end
-    VM-->>User: unlock RUN and SINGLE, or show the error
+    Note over VM: Ok: coupling is confirmed
 ```
 
-- Only one RECONFIG runs at a time. A second one returns `AlreadyRunning` at once.
-- Each RECONFIG uses a new source port, so a late answer to an earlier one cannot be mistaken for the current one.
-- The app does not retry. After `NoAck` the settings may have been applied, because the answer itself can get lost. Sending the same configuration again is safe.
+`OscilloscopeViewModel` keeps the coupling in the device equal to the buttons (`SyncCouplingAsync`):
+
+- **When it sends.** At startup, when the user presses AC or DC, when data arrives again after a loss, and every 5 s while no data arrives or the coupling is not confirmed. So the device gets the coupling again after a restart, and a client with a static IP address becomes the stream target without any action of the user.
+- **One at a time.** A change made while a packet waits for its answer is sent right after it. The newest coupling wins.
+- **Temporary failures** (`NoAck`, `Busy`, `SendFailed`, `AlreadyRunning`) are repeated once at once while data arrives, then every 5 s. The same configuration can arrive several times, so applying it again must be safe.
+- **Refusals** (`Invalid`, `ApplyFailed`, `CouplingFailed`, `NotReady`) are not repeated until the user presses a button or the connection was lost. The buttons go back to the coupling confirmed last.
+- **Messages.** One per problem, not one per attempt. Without data and without an answer there is none, because the red border already shows it.
+- **Pauses of the stream** within 3 s after a configuration do not count as a lost connection. Otherwise each configuration could cause the next one.
+- Each configuration uses a new source port, so a late answer to an earlier one cannot be mistaken for the current one.
 
 ### 4.7 How the app checks the stream
 
@@ -358,9 +322,43 @@ flowchart TD
     discontinuity --> out
 ```
 
+A preamble with `x_increment ≤ 0`, `y_increment = 0` or a value that is not finite also counts as invalid.
+
 A discontinuity makes the engine discard the running capture, so a picture never contains a gap.
 
 Frames that the device skips on purpose leave no gap in `frame_id`, because only sent frames are counted. The discontinuity flag is the only sign of them.
+
+### 4.8 Calibration requests
+
+The device stores one factor per channel and multiplies it into `y_increment` and `y_origin` of the frame preamble. Factors are thousandths: `1000` = ×1.000, valid from `500` to `2000`. A device without a stored factor uses and reports `1000`.
+
+**CAL_GET**, 5 bytes: read the factor of one channel.
+
+| Offset | Size | Field | Meaning |
+|---|---|---|---|
+| 0 | 4 | `magic` | `0xCF000007` |
+| 4 | 1 | `channel` | `0` = channel 1, `1` = channel 2 |
+
+**CAL_SET**, 7 bytes: store the factor of one channel.
+
+| Offset | Size | Field | Meaning |
+|---|---|---|---|
+| 0 | 4 | `magic` | `0xCF000008` |
+| 4 | 1 | `channel` | `0` or `1` |
+| 5 | 2 | `factor` | Thousandths, 500 to 2000 |
+
+**Reply** to both, 8 bytes, sent to the address and port the request came from:
+
+| Offset | Size | Field | Meaning |
+|---|---|---|---|
+| 0 | 4 | `magic` | `0xCF000009` |
+| 4 | 1 | `status` | `0` Ok, `1` invalid channel or factor, `6` storage failed |
+| 5 | 1 | `channel` | As requested |
+| 6 | 2 | `factor` | The factor stored now |
+
+A new factor applies from the next frame on and survives a restart of the device. A calibration request does not interrupt the stream and does not make its sender the stream target.
+
+**Example**, store ×1.025 for channel 1: `08 00 00 CF` `00` `01 04`; reply `09 00 00 CF` `00` `00` `01 04`.
 
 ## 5. Information flows
 
@@ -368,16 +366,13 @@ Frames that the device skips on purpose leave no gap in `frame_id`, because only
 
 ```mermaid
 flowchart TD
-    subgraph esp["ESP32-S3"]
-        dma["I2S DMA<br/>blocks of 512 samples"] -- "adc_buffer_copy_task" --> ring["Ring buffer in PSRAM<br/>2 M samples"]
-        ring -- "udp_server_task" --> frame["Sample frame"]
-    end
+    frame["Sample frame<br/>from the device"]
     subgraph receive["Receive task"]
         socket["UdpReceiver<br/>socket buffer 4 MB"]
     end
     subgraph process["Process task"]
         assembler["FrameAssembler<br/>validate, check order"]
-        service["OscilloscopeUdpService<br/>normalize to ±1.0"]
+        service["OscilloscopeUdpService<br/>counts to volts<br/>with the preamble"]
         engine["AcquisitionEngine<br/>trigger and capture"]
         assembler -- "RawFrame" --> service
         service -- "ReceivedFrame" --> engine
@@ -399,8 +394,8 @@ flowchart TD
 | Type | Content | Lifetime |
 |---|---|---|
 | `byte[]` | One datagram | New for every packet |
-| `RawFrame` | ADC codes of both channels | New for every packet |
-| `ReceivedFrame` | Normalized samples | **Reused.** Valid only during the event call |
+| `RawFrame` | Counts and preamble of both channels | New for every packet |
+| `ReceivedFrame` | Samples in volts and the sample rate | **Reused.** Valid only during the event call |
 | `AcquisitionResult` | One finished capture | New for every capture, owns its arrays |
 | `ChannelData` | The samples on the display | Lives as long as the ViewModel |
 
@@ -419,8 +414,8 @@ sequenceDiagram
     participant D as OscilloscopeDrawable
 
     User->>Slider: drag
-    Slider->>VM: TriggerLevel (two-way binding)
-    VM->>VM: OnTriggerLevelChanged
+    Slider->>VM: TriggerLevelSliderValue (two-way binding)
+    VM->>VM: TriggerLevel = field center + slider value
     VM->>DS: TriggerLevel
     VM->>Eng: Configure(AcquisitionSettings)
     Note over Eng: applies at the start of the next cycle
@@ -439,7 +434,13 @@ Where each setting goes:
 | H-Pos | ✓ | | |
 | Time/Div, trigger channel, trigger level | ✓ | ✓ | |
 | Edge, holdoff | | ✓ | |
-| Gain, coupling | | | ✓ with RECONFIG |
+| Coupling | | | ✓ at once |
+| Calibration factor | | | ✓ at once |
+| Cursor positions | ✓ | | |
+| Math operation, sources, scale, position | ✓ | | |
+| Cursor and measure source | | | |
+
+The cursor and measure sources only change readouts in the control panel.
 
 ### 5.3 Acquisition mode and border color
 
@@ -447,7 +448,7 @@ Where each setting goes:
 stateDiagram-v2
     direction LR
     [*] --> Stop
-    Stop --> Run: button, after<br/>a successful RECONFIG
+    Stop --> Run: button
     Run --> Single: button
     Single --> Stop: button, or first<br/>triggered capture
 ```
@@ -509,9 +510,32 @@ flowchart LR
 
 `OscilloscopeDrawable` converts a sample into a vertical position:
 
-`y = center − sample × 2.5 V / VoltDiv × height / 10 − offset × height / 10`
+`y = center − sample / VoltDiv × height / 10 − offset × height / 10`
 
 Every path point is a native call on Android. With more than two samples per pixel column, `TraceDecimator` therefore keeps only the minimum and maximum of each column, so that short peaks stay visible. The X-Y trace is limited to 8000 points.
+
+### Soft keys, measure, cursor and math menus
+
+The soft keys under the display set `OscilloscopeViewModel.ActivePanel` (`ControlPanel`). The control panel shows exactly one menu: `Main`, `Measure`, `Cursor`, `Math`, `Calibration`, `AskAi` or `Connection`. Pressing the key of the open menu returns to `Main`. The `Connection` menu shows the receive counters that `OscilloscopeUdpService.StatsUpdated` publishes once per second.
+
+The `AskAi` menu ("✦ Ask AI") lets the user ask the scope assistant anything. `AskAiViewModel` keeps the conversation and answers with `AskAI.mp4` from `Resources/Raw`, opened through `IFileLauncher` in the system player. The answer ships with the app, so it works on the scope's WiFi without internet.
+
+- **`DisplayWindow.Visible()`** computes which samples the Y-T display shows. The drawable and the measurements both use it, so a measurement always covers exactly the visible trace.
+- **`MeasureViewModel`** calls `WaveformMeasurement.Measure()` on the visible samples of its source channel. Voltages are at the input, like Volt/Div. Frequency, period and widths use the crossings of the middle level with a hysteresis of 10 % of the peak-to-peak value. Rise and fall time run from 10 % to 90 % of the range. Time values need at least 5 mV peak-to-peak; frequency needs two rising edges on screen.
+- **Vpp avg** is the mean Vpp of the last 32 captures (`PeakToPeakAverageCount`), shown with four significant digits. The main ViewModel calls `NotifyNewCapture()` before it redraws a new capture, so other redraws of the same capture (time base, H-Pos, Volt/Div) do not count it twice. The average starts again when the menu opens, or when the source channel, the number of visible samples or the sample rate changes. The start of the visible part is not checked, because it moves with the trigger point of every capture.
+- **`CursorViewModel`** keeps the cursor positions in screen divisions. X readouts are times relative to H-Pos, Y readouts are `(position − channel offset) × Volt/Div` of the source channel, chosen with one button per channel (`Choices`, `SelectChannelCommand`). Each cursor has its own switch (`IsX1Visible` … `IsY2Visible`, all off at start) and stays on screen when the menu closes, so the drawable reads one `ShowCursor…` flag per cursor. A hidden cursor has no readout; a difference needs both cursors of its pair.
+- **`MathViewModel`** computes the math trace with `WaveformMath.Compute()` into `ChannelData.MathSamples`. The samples are in volts (V² for a product) and drawn with their own scale (`DisplaySettings.MathUnitsPerDiv`). The trace is computed again for each new capture (`OscilloscopeViewModel.LoadAcquisitionResult`) and when operation, source or the on/off switch change. Scale and position only redraw. The buffer is reused while its length stays the same, and nothing is computed while math is off. Any channel can be a source, also a hidden one. Like the cursors, the trace stays on screen after the menu closes.
+- Measure and cursor menus work in Y-T mode only. Both sources can only be visible channels (`ChannelSourceViewModel`).
+- `OscilloscopeViewModel.Invalidate()` refreshes both readouts together with each redraw. The measurement runs only while its menu is open, because it runs on the main thread.
+
+### Calibration
+
+The **Calibration** soft key opens a menu with one correction factor per channel (`ChannelViewModel.CalibrationFactor`), from ×0.500 to ×2.000 in steps of 0.001. It matches the display to a known signal. A device that needs no correction stays at ×1.000.
+
+- **Where it is stored and acts.** In the device, see [4.8](#48-calibration-requests). The app stores nothing and never applies a factor itself; it converts every frame with its preamble. Trigger, display, cursors and measurements therefore all see the corrected values, and the calibration stays with the device, whichever tablet connects. A stopped trace is not rescaled.
+- **Reading.** While the menu is open, `OscilloscopeViewModel.PollCalibrationAsync()` reads the factors every 500 ms. Until a factor is known it shows `—` and its < > buttons are off. A failed request shows why in `CalibrationStatusText` and is retried with the next poll.
+- **Writing.** < >, Reset and the entry show the new factor at once and raise `CalibrationFactorRequested`. The main ViewModel writes it (`WriteCalibrationAsync()`) and shows the factor of the reply, which is what the device stored. If a write fails, the factor shows `—`. A reply that is older than the newest write of the channel is ignored, and the poll skips a channel while one of its writes is in flight.
+- **Requests and configurations** share one lock in `OscilloscopeUdpService`, so a reply always belongs to the request in flight. A calibration request waits up to 5 s for the lock and 1 s for its reply; a configuration waits up to 1.5 s for the lock, so a poll in flight does not reject it.
 
 ## 7. Threading
 
@@ -519,7 +543,7 @@ Every path point is a native call on Android. With more than two samples per pix
 |---|---|---|
 | Receive task | `UdpReceiver.ReceiveLoop` | Only receives and queues. Never waits for processing. |
 | Process task | `ProcessPacket`, `FrameReceived`, `FeedSamples`, `ResultReady` | No UI access. An escaping exception would end the stream. |
-| Monitor task | `MonitorDataLiveStatus` | Checks for live data every 100 ms, publishes statistics every second |
+| Monitor task | `MonitorDataLiveStatus` | Checks for live data every 100 ms, publishes statistics every second (`StatsUpdated`, shown in the connection menu) |
 | Main thread | ViewModels, views, drawing | Never runs the engine |
 
 ```mermaid
@@ -553,11 +577,16 @@ classDiagram
     MainPage --> OscilloscopeViewModel : BindingContext
     MainPage --> OscilloscopeDrawable : creates
     MainPage *-- ChannelBadge
-    MainPage *-- ChannelSlider
+    MainPage *-- OutlinedSlider
     OscilloscopeViewModel *-- "2" ChannelViewModel
+    OscilloscopeViewModel *-- CursorViewModel
+    OscilloscopeViewModel *-- MeasureViewModel
+    OscilloscopeViewModel *-- MathViewModel
+    OscilloscopeViewModel *-- AskAiViewModel
     OscilloscopeViewModel *-- ChannelData
     OscilloscopeViewModel *-- DisplaySettings
     OscilloscopeViewModel --> IDialogService
+    AskAiViewModel --> IFileLauncher
     OscilloscopeViewModel --> OscilloscopeUdpService : creates
     OscilloscopeViewModel --> AcquisitionEngine : creates
     OscilloscopeDrawable --> ChannelData : reads
@@ -566,6 +595,8 @@ classDiagram
     OscilloscopeUdpService *-- FrameAssembler
     AcquisitionEngine --> ITriggerDetector
     AcquisitionEngine ..> AcquisitionResult : raises
+    MeasureViewModel ..> WaveformMeasurement : uses
+    MathViewModel ..> WaveformMath : uses
 ```
 
 ### 8.2 App and views
@@ -593,12 +624,14 @@ classDiagram
         +ChannelViewModel Channel
         +ICommand Command
     }
-    class ChannelSlider {
+    class OutlinedSlider {
         <<partial>>
         +BindableProperty OutlineColorProperty$
+        +BindableProperty IsOnProperty$
         +Color OutlineColor
+        +bool IsOn
         +RegisterOutline()$
-        -ApplyOutline(ISliderHandler, ChannelSlider)$
+        -ApplyOutline(ISliderHandler, OutlinedSlider)$
     }
     class FocusOnVisibleBehavior {
         #OnAttachedTo(Entry)
@@ -608,18 +641,23 @@ classDiagram
     Shell <|-- AppShell
     ContentPage <|-- MainPage
     ContentView <|-- ChannelBadge
-    Slider <|-- ChannelSlider
+    Slider <|-- OutlinedSlider
     Behavior~Entry~ <|-- FocusOnVisibleBehavior
     MauiProgram ..> App : starts
-    MauiProgram ..> ChannelSlider : RegisterOutline
+    MauiProgram ..> OutlinedSlider : RegisterOutline
     App ..> AppShell : creates
     AppShell ..> MainPage : route
     MainPage *-- ChannelBadge
-    MainPage *-- ChannelSlider
+    MainPage *-- OutlinedSlider
     MainPage *-- FocusOnVisibleBehavior
 ```
 
-`ApplyOutline` is implemented only for Windows, in `Platforms/Windows/ChannelSlider.Windows.cs`.
+`ApplyOutline` is implemented only for Windows, in `Platforms/Windows/OutlinedSlider.Windows.cs`. It strokes two parts of the WinUI slider template. These parts exist only once the slider is laid out, so for a slider in a menu that is hidden at start it waits for the first `SizeChanged`.
+
+Every slider that can be switched off is an `OutlinedSlider`: the channel position (hidden channel), the cursors (hidden cursor) and the math position (math off). Switched off, it is grey with a thin outline in its own color and stays usable. `SliderColors` defines these colors once. The channel sliders get them through `BoolToChannelColorConverter`, the cursor and math sliders through their styles `OscCursorSlider` and `OscMathSlider`. These styles bind the colors to the slider's own `IsOn` (`RelativeSource Self`), so a slider in XAML only sets `IsOn`. `IsEnabled` is not used, because the WinUI disabled state paints over the colors.
+
+- The two `BoolToSliderColorConverter` instances are declared in `App.xaml` in a merged dictionary between `Colors.xaml` and `Styles.xaml`, because the styles look them up while they load.
+- The project sets `MauiEnableXamlCBindingWithSourceCompilation`, so these bindings with `Source` are compiled like all others.
 
 ### 8.3 ViewModels
 
@@ -634,9 +672,14 @@ classDiagram
         +ObservableCollection~ChannelViewModel~ Channels
         +AcquisitionMode AcquisitionMode
         +AcquisitionDisplayState AcquisitionDisplayState
-        +bool IsReconfigDone
         +bool IsDataLive
-        +string DiagnosticsText
+        +ControlPanel ActivePanel
+        +string CalibrationStatusText
+        +CursorViewModel Cursors
+        +MeasureViewModel Measurements
+        +MathViewModel MathTrace
+        +AskAiViewModel AskAi
+        +MeasurementReadout[] ConnectionReadouts
         +DisplayMode DisplayMode
         +int XChannelIndex
         +int YChannelIndex
@@ -644,12 +687,14 @@ classDiagram
         +float TimeDivSliderLogValue
         +int TriggerChannel
         +float TriggerLevel
+        +float TriggerLevelSliderValue
+        +TriggerLevelDragCompletedCommand
         +TriggerEdgeMode TriggerEdgeMode
         +float TriggerHorizPosition
         +float HoldoffSeconds
         +event DisplayInvalidated
         +CycleAcquisitionModeCommand
-        +ReconfigCommand
+        +TogglePanelCommand
         +SetDisplayModeCommand
         +CycleXChannelCommand
         +CycleYChannelCommand
@@ -664,9 +709,13 @@ classDiagram
         +ShowHoldoffEntryCommand
         +CommitHoldoffEntryCommand
         -ConnectToOscilloscope()
+        -KeepCouplingSyncedAsync() Task
+        -SyncCouplingAsync() Task
+        -PollCalibrationAsync(CancellationToken) Task
         -PushEngineSettings()
         -CanShowResult() bool
         -OnResultReady(AcquisitionResult)
+        -ShowStats(UdpStreamStats stats)
         -ShowLatestResult()
     }
     class ChannelViewModel {
@@ -676,37 +725,131 @@ classDiagram
         +float PositionOffset
         +float OffsetSliderValue
         +CouplingMode Coupling
-        +int GainIndex
-        +ushort GainValue
         +float VoltDivVolts
         +float VoltDivSliderLogValue
+        +float CalibrationFactor
+        +bool IsCalibrationFactorKnown
+        +event CouplingRequested()
+        +event CalibrationFactorRequested(ChannelViewModel, float)
         +ToggleVisibilityCommand
         +OffsetDragCompletedCommand
         +SetCouplingCommand
-        +IncreaseGainCommand
-        +DecreaseGainCommand
         +IncreaseVoltDivCommand
         +DecreaseVoltDivCommand
         +ShowVoltDivEntryCommand
         +CommitVoltDivEntryCommand
+        +IncreaseCalibrationFactorCommand
+        +DecreaseCalibrationFactorCommand
+        +ShowCalibrationFactorEntryCommand
+        +CommitCalibrationFactorEntryCommand
+        +ResetCalibrationFactorCommand
+        +SetCalibrationFactor(float factor)
+        +ClampCalibrationFactor(float factor)$ float
+        +NextVisibleIndex(IReadOnlyList~ChannelViewModel~ channels, int start)$ int?
         -QuantizeVoltDiv(float volts, bool roundUp)$ float
+    }
+    class ChannelSourceViewModel {
+        <<abstract>>
+        +int ChannelIndex
+        +ChannelViewModel SelectedChannel
+        +IReadOnlyList~ChannelChoice~ Choices
+        +CycleChannelCommand
+        +SelectChannelCommand
+        +EnsureVisibleChannel()
+        #OnSourceChanged()*
+    }
+    class CursorViewModel {
+        +double XMinimumDiv$
+        +double XMaximumDiv$
+        +double YMinimumDiv$
+        +double YMaximumDiv$
+        +bool IsX1Visible
+        +bool IsX2Visible
+        +bool IsY1Visible
+        +bool IsY2Visible
+        +float X1Div
+        +float X2Div
+        +float Y1Div
+        +float Y2Div
+        +ToggleX1Command
+        +ToggleX2Command
+        +ToggleY1Command
+        +ToggleY2Command
+        +Refresh()
+    }
+    class MeasureViewModel {
+        +bool IsActive
+        +MeasurementReadout[] VoltageReadouts
+        +MeasurementReadout[] TimeReadouts
+        +int PeakToPeakAverageCount$
+        +Refresh()
+        +NotifyNewCapture()
+    }
+    class MathViewModel {
+        +double OffsetMinimumDiv$
+        +double OffsetMaximumDiv$
+        +bool IsEnabled
+        +MathOperation Operation
+        +int SourceAIndex
+        +int SourceBIndex
+        +ChannelViewModel SourceA
+        +ChannelViewModel SourceB
+        +int ScaleIndex
+        +float OffsetDiv
+        +ToggleEnabledCommand
+        +SetOperationCommand
+        +CycleSourceACommand
+        +CycleSourceBCommand
+        +IncreaseScaleCommand
+        +DecreaseScaleCommand
+        +ResetOffsetCommand
+        +Recompute()
+    }
+    class AskAiViewModel {
+        +string AnswerFileName$
+        +ObservableCollection~AskAiMessage~ Messages
+        +string EntryText
+        +SendCommand
+    }
+    class MeasurementReadout {
+        +string Name
+        +string ValueText
+    }
+    class ChannelChoice {
+        +ChannelViewModel Channel
+        +bool IsSelected
     }
     ObservableObject <|-- OscilloscopeViewModel
     ObservableObject <|-- ChannelViewModel
+    ObservableObject <|-- ChannelSourceViewModel
+    ObservableObject <|-- MeasurementReadout
+    ObservableObject <|-- ChannelChoice
+    ChannelSourceViewModel *-- "2" ChannelChoice : Choices
+    ObservableObject <|-- MathViewModel
+    ObservableObject <|-- AskAiViewModel
+    ChannelSourceViewModel <|-- CursorViewModel
+    ChannelSourceViewModel <|-- MeasureViewModel
     OscilloscopeViewModel *-- "2" ChannelViewModel : Channels
+    OscilloscopeViewModel *-- CursorViewModel : Cursors
+    OscilloscopeViewModel *-- MeasureViewModel : Measurements
+    OscilloscopeViewModel *-- MathViewModel : MathTrace
+    OscilloscopeViewModel *-- AskAiViewModel : AskAi
+    AskAiViewModel *-- AskAiMessage : Messages
+    AskAiViewModel --> IFileLauncher
+    MeasureViewModel *-- "13" MeasurementReadout
+    OscilloscopeViewModel *-- "6" MeasurementReadout : ConnectionReadouts
     OscilloscopeViewModel --> IDialogService
     OscilloscopeViewModel --> OscilloscopeUdpService
     OscilloscopeViewModel --> AcquisitionEngine
 ```
 
-Not shown: properties that only derive a text or flag for the view, such as `TimeDivText`, `IsYTMode` or `CanIncreaseHoldoff`, and the state of the tap-to-edit fields.
+Not shown: properties that only derive a text or flag for the view, such as `TimeDivText`, `IsYTMode`, `IsCursorPanelActive` or `CanIncreaseHoldoff`, the readout texts of `CursorViewModel`, `Expression` and `ScaleText` of `MathViewModel` and the state of the tap-to-edit fields.
 
 ### 8.4 Services: receiving and configuration
 
 ```mermaid
 classDiagram
     class OscilloscopeUdpService {
-        +int SampleRateHz$
         +int DataPort$
         +uint AckMagic$
         +bool IsDataLive
@@ -716,7 +859,9 @@ classDiagram
         +event StatsUpdated(UdpStreamStats)
         +Start()
         +Stop()
-        +SendConfigAndWaitAckAsync(ushort poti1, ushort poti2, CouplingMode ch1, CouplingMode ch2) Task~ConfigStatus~
+        +SendConfigAndWaitAckAsync(CouplingMode ch1, CouplingMode ch2) Task~ConfigStatus~
+        +ReadCalibrationAsync(int channelIndex) Task~CalibrationReply~
+        +WriteCalibrationAsync(int channelIndex, float factor) Task~CalibrationReply~
         +Dispose()
         -HandleFrameReady(RawFrame)
         -MonitorDataLiveStatus(CancellationToken) Task
@@ -764,6 +909,7 @@ classDiagram
     FrameAssembler ..> RawFrame : creates
     OscilloscopeUdpService ..> ReceivedFrame : reuses one
     OscilloscopeUdpService ..> ConfigStatus : returns
+    OscilloscopeUdpService ..> CalibrationReply : returns
 ```
 
 ### 8.5 Services: acquisition and dialogs
@@ -777,7 +923,7 @@ classDiagram
         -float[][] _postBuffer
         +event ResultReady(AcquisitionResult)
         +Func~bool~ ShouldBuildResult
-        +AcquisitionEngine(int channelCount, int sampleRateHz, AcquisitionSettings settings)
+        +AcquisitionEngine(int channelCount, AcquisitionSettings settings)
         +Configure(AcquisitionSettings settings)
         +RequestReset()
         +FeedSamples(ReceivedFrame frame)
@@ -785,6 +931,14 @@ classDiagram
         -FeedSearching(...) int
         -FeedPostCapture(...) int
         -TrackTriggerEvents(...)
+    }
+    class WaveformMeasurement {
+        <<static>>
+        +Measure(ReadOnlySpan~float~ samples, int sampleRateHz)$ MeasurementResult?
+    }
+    class WaveformMath {
+        <<static>>
+        +Compute(MathOperation operation, ReadOnlySpan~float~ sourceA, ReadOnlySpan~float~ sourceB, Span~float~ result)$
     }
     class AcquisitionPhase {
         <<enumeration>>
@@ -811,15 +965,23 @@ classDiagram
         +ShowAlertAsync(string title, string message, string cancel) Task
     }
     class DialogService
+    class IFileLauncher {
+        <<interface>>
+        +OpenPackageFileAsync(string fileName) Task~bool~
+    }
+    class FileLauncher
     ITriggerDetector <|.. RisingEdgeDetector
     ITriggerDetector <|.. FallingEdgeDetector
     IDialogService <|.. DialogService
+    IFileLauncher <|.. FileLauncher
     AcquisitionEngine *-- AcquisitionPhase
     AcquisitionEngine ..> AcquisitionSettings : applies
     AcquisitionSettings --> ITriggerDetector
     AcquisitionEngine --> ITriggerDetector : uses
     AcquisitionEngine ..> ReceivedFrame : consumes
     AcquisitionEngine ..> AcquisitionResult : creates
+    WaveformMeasurement ..> MeasurementResult : creates
+    WaveformMath --> MathOperation
 ```
 
 ### 8.6 Models
@@ -827,9 +989,13 @@ classDiagram
 ```mermaid
 classDiagram
     class RawFrame {
+        +uint FrameId
         +bool Discontinuity
-        +short[] Channel0
-        +short[] Channel1
+        +float XIncrement
+        +float[] YIncrement
+        +float[] YOrigin
+        +ushort[] Channel0
+        +ushort[] Channel1
     }
     class ReceivedFrame {
         +int Rate
@@ -841,6 +1007,7 @@ classDiagram
         <<record>>
         +AcquisitionDisplayState State
         +float[][] DisplaySamples
+        +int SampleRateHz
         +bool DisplayFromEnd
         +int TriggerPointIndex
         +float TriggerSubSampleOffset
@@ -848,9 +1015,11 @@ classDiagram
     class ChannelData {
         +int ChannelCount
         +int RateHz
+        +float[] MathSamples
         +this[int channel] float[]
     }
     class DisplaySettings {
+        +int GridDivisions$
         +DisplayMode Mode
         +int XChannel
         +int YChannel
@@ -864,6 +1033,58 @@ classDiagram
         +bool[] ChannelVisible
         +float[] ChannelOffset
         +float[] ChannelVoltScale
+        +bool ShowCursorX1
+        +bool ShowCursorX2
+        +bool ShowCursorY1
+        +bool ShowCursorY2
+        +float CursorX1Div
+        +float CursorX2Div
+        +float CursorY1Div
+        +float CursorY2Div
+        +bool ShowMath
+        +float MathUnitsPerDiv
+        +float MathOffsetDiv
+    }
+    class MeasurementResult {
+        <<record>>
+        +double MaximumVolts
+        +double MinimumVolts
+        +double PeakToPeakVolts
+        +double MeanVolts
+        +double RmsVolts
+        +double? FrequencyHz
+        +double? PeriodSeconds
+        +double? RiseTimeSeconds
+        +double? FallTimeSeconds
+        +double? PositiveWidthSeconds
+        +double? NegativeWidthSeconds
+        +double? DutyCyclePercent
+    }
+    class CalibrationReply {
+        <<record struct>>
+        +ConfigStatus Status
+        +float Factor
+    }
+    class ControlPanel {
+        <<enumeration>>
+        Main
+        Measure
+        Cursor
+        Math
+        Calibration
+        AskAi
+        Connection
+    }
+    class AskAiMessage {
+        <<record>>
+        +string Text
+        +bool IsFromUser
+    }
+    class MathOperation {
+        <<enumeration>>
+        Add
+        Subtract
+        Multiply
     }
     class AcquisitionDisplayState {
         <<enumeration>>
@@ -899,19 +1120,21 @@ classDiagram
         Ok = 0
         Invalid = 1
         Busy = 2
-        PotiFailed = 3
-        MuxFailed = 4
-        NoHardware = 5
+        ApplyFailed = 3
+        CouplingFailed = 4
+        NotReady = 5
+        StorageFailed = 6
         NoAck = 100
         SendFailed = 101
         AlreadyRunning = 102
     }
-    RawFrame ..> ReceivedFrame : normalized into
+    RawFrame ..> ReceivedFrame : converted to volts
     ReceivedFrame ..> AcquisitionResult : captured into
     AcquisitionResult ..> ChannelData : samples
     AcquisitionResult ..> DisplaySettings : trigger position
     AcquisitionResult --> AcquisitionDisplayState
     DisplaySettings --> DisplayMode
+    CalibrationReply --> ConfigStatus
 ```
 
 ### 8.7 Drawing, converters and helpers
@@ -923,12 +1146,18 @@ classDiagram
         +OscilloscopeDrawable(ChannelData data, DisplaySettings display)
         +Draw(ICanvas canvas, RectF dirtyRect)
         -DrawGrid(...)
-        -DrawChannel(...)
+        -DrawTrace(...)
         -DrawTriggerLine(...)
         -DrawTriggerPositionMarker(...)
+        -DrawCursors(...)
         -DrawZeroMarkers(...)
+        -DrawZeroMarker(...)$
         -DrawXYGrid(...)
         -DrawXYTrace(...)
+    }
+    class DisplayWindow {
+        <<static>>
+        +Visible(int sampleCount, int sampleRateHz, DisplaySettings display)$ (int, int)
     }
     class TraceDecimator {
         <<static>>
@@ -950,12 +1179,25 @@ classDiagram
     class InvertedBoolConverter
     class AcquisitionModeColorConverter
     class BoolToChannelColorConverter
+    class BoolToSliderColorConverter {
+        +Color Color
+    }
+    class SliderColors {
+        <<static>>
+        +float OffOutlineAlpha$
+        +For(string part, bool isOn, Color color)$ Color?
+    }
     class DisplayBorderColorConverter
     class UnitFormat {
         <<static>>
         +FormatTimeDiv(float seconds)$ string
         +FormatHoldoff(float seconds)$ string
         +FormatVoltDiv(float volts)$ string
+        +FormatSquareVoltDiv(float squareVolts)$ string
+        +FormatSi(double value, string unit)$ string
+        +FormatPercent(double percent)$ string
+        +FormatFactor(float factor)$ string
+        +ParseFactor(string text)$ float?
         +ParseSeconds(string text)$ float?
         +ParseVolts(string text)$ float?
     }
@@ -965,20 +1207,26 @@ classDiagram
     }
     IDrawable <|.. OscilloscopeDrawable
     OscilloscopeDrawable ..> TraceDecimator
+    OscilloscopeDrawable ..> DisplayWindow
     OscilloscopeDrawable ..> AppRes
     IValueConverter <|.. BoolToColorConverter
     IValueConverter <|.. InvertedBoolConverter
     IValueConverter <|.. AcquisitionModeColorConverter
+    IValueConverter <|.. BoolToSliderColorConverter
     IMultiValueConverter <|.. BoolToChannelColorConverter
     IMultiValueConverter <|.. DisplayBorderColorConverter
     AcquisitionModeColorConverter ..> AppRes
     BoolToChannelColorConverter ..> AppRes
     BoolToChannelColorConverter ..> ConverterColor
+    BoolToChannelColorConverter ..> SliderColors
+    BoolToSliderColorConverter ..> SliderColors
+    BoolToSliderColorConverter ..> ConverterColor
+    SliderColors ..> AppRes
     DisplayBorderColorConverter ..> AppRes
     DisplayBorderColorConverter ..> ConverterColor
 ```
 
-`UnitFormat` is used by both ViewModels, `ErrorLogger` by the services and the main ViewModel.
+`UnitFormat` is used by the ViewModels, `DisplayWindow` by the drawable and `MeasureViewModel`, `ErrorLogger` by the services and the main ViewModel.
 
 ### 8.8 Platform entry points
 
@@ -1061,16 +1309,19 @@ Extend the `AcquisitionSettings` record, apply it in the constructor and in `App
 
 ### Change the protocol
 
-Always change app and firmware together. If the frame layout changes, also change `FRAME_MAGIC` and `FrameAssembler.FrameMagic`. Old versions then show up as `invalid` packets instead of wrong pictures.
+Always change app and device together. If the frame layout changes, also change `FrameAssembler.FrameMagic`. Old versions then show up as `invalid` packets instead of wrong pictures. The [Hardware Guide](HARDWARE_GUIDE.md#5-changing-the-protocol) lists the files to adapt.
 
 ### Add more channels
 
-Changing `ChannelCount` is not enough. Two channels are fixed in the frame layout, the configuration packet, `RawFrame`, `FrameAssembler`, `OscilloscopeUdpService` and `ReconfigAsync()`. Engine, models, drawing and the channel list already work with any number, and colors for four channels exist.
+Changing `ChannelCount` is not enough. Two channels are fixed in the frame layout, the configuration packet, `RawFrame`, `FrameAssembler`, `OscilloscopeUdpService` and `SyncCouplingAsync()`. Engine, models, drawing and the channel list already work with any number, and colors for four channels exist.
 
 ## 10. Known limitations
 
-- **Sample rate mismatch is not detected.** The frame does not contain the rate. The firmware branch `dev_500ksps` samples at 500 kSPS with the same frame magic. The app would accept its frames and show all times 25 % too long, until `SampleRateHz` is changed to match.
-- **Some losses inside the device are invisible.** If the device drops a DMA block because its queue or ring buffer is full, it only counts this (`dma_queue_drops`, `ring_overflow_count`). The stream then contains a gap without a discontinuity flag.
+- **The app relies on the discontinuity flag.** If the device loses samples without setting the discontinuity flag, the app cannot see the gap.
 - **Short dropout after a quick device restart.** If the device restarts before it has sent 1000 frames, the app treats the new frames as late until they pass the last known `frame_id`. This takes less than a second.
+- **Measurements run on the main thread.** At slow time bases the screen holds millions of samples. With the measure menu open, every new capture and every change of Time/Div or H-Pos measures all of them again.
+- **The math trace is computed on the main thread.** While math is on, every new capture computes it over the whole capture buffer, not only the visible part. At slow time bases these are millions of samples per capture.
+- **No measurements, cursors or trigger on the math trace.** Their sources are channels only.
+- **No offset correction.** The calibration scales a channel, but does not correct a zero offset.
+- **Calibration needs the device.** Without a connection the calibration menu shows `—` and cannot change anything.
 - **Port conflict at startup.** If UDP port 12345 is already in use, the app only logs the error and shows a red border. It does not try again.
-- **`python_helper/config_test.py` in the firmware repository is outdated.** It expects the old frame magic `0xADCD0003`, so its stream monitor sees no frames. It also offers the 50 Ω modes that the device rejects. `udp_reader.py` is up to date.

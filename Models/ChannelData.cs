@@ -1,9 +1,8 @@
 namespace ohmscilloscope.Models;
 
 /// <summary>
-/// The samples currently shown on the display, one array per channel, in normalised
-/// ADC units (±1.0 = ±VRef). Filled by the ViewModel from each acquisition result;
-/// the drawable only reads it.
+/// The samples currently shown on the display, one array per channel, in volts.
+/// Filled by the ViewModel from each acquisition result; the drawable only reads it.
 /// </summary>
 public class ChannelData
 {
@@ -11,6 +10,12 @@ public class ChannelData
 
     public int ChannelCount { get; }
     public int RateHz { get; set; }
+
+    /// <summary>
+    /// The math trace, computed from two channels (see <see cref="MathOperation"/>): in
+    /// volts, or square volts for a product. Empty while math is off.
+    /// </summary>
+    public float[] MathSamples { get; set; } = [];
 
     public ChannelData(int channelCount)
     {

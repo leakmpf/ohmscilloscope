@@ -2,7 +2,7 @@
 
 How the app is built, how data flows through it and how it talks to the device. The diagrams are written in [Mermaid](https://mermaid.js.org). GitHub renders them directly; in an editor you may need a Mermaid extension.
 
-The app knows the device only through the [UDP protocol](#4-udp-protocol). How the device is built and how it measures is not part of this project: any device that follows the protocol works.
+The app knows the device only through the [UDP protocol](#4-udp-protocol). How the device is built and how it measures is not part of this project: any device that follows the protocol works. The [Hardware Guide](HARDWARE_GUIDE.md) explains how to build one.
 
 ## Contents
 
@@ -1308,7 +1308,7 @@ Extend the `AcquisitionSettings` record, apply it in the constructor and in `App
 
 ### Change the protocol
 
-Always change app and device together. If the frame layout changes, also change `FrameAssembler.FrameMagic`. Old versions then show up as `invalid` packets instead of wrong pictures.
+Always change app and device together. If the frame layout changes, also change `FrameAssembler.FrameMagic`. Old versions then show up as `invalid` packets instead of wrong pictures. The [Hardware Guide](HARDWARE_GUIDE.md#5-changing-the-protocol) lists the files to adapt.
 
 ### Add more channels
 
